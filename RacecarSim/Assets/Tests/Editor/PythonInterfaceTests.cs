@@ -137,6 +137,36 @@ public class PythonInterfaceTests
     }
 
     [Test]
+    public void Connect_VersionOneWarnsOnceThatTheLibraryIsOutdated()
+    {
+        LevelManager.NumPlayers = 2;
+        this.pythonInterface = new PythonInterface();
+        using (UdpClient first = PythonInterfaceTests.CreatePython())
+        using (UdpClient second = PythonInterfaceTests.CreatePython())
+        {
+            LogAssert.Expect(LogType.Warning, new Regex(Regex.Escape("racecar-student/scripts/update.sh")));
+            CollectionAssert.AreEqual(new byte[] { headerConnect, 0 }, this.Request(first, new byte[] { headerConnect, 1 }));
+
+            // Reconnecting, or a second outdated program, stays connected without another notice
+            CollectionAssert.AreEqual(new byte[] { headerConnect, 0 }, this.Request(first, new byte[] { headerConnect, 1 }));
+            CollectionAssert.AreEqual(new byte[] { headerConnect, 1 }, this.Request(second, new byte[] { headerConnect, 1 }));
+            LogAssert.NoUnexpectedReceived();
+            CollectionAssert.AreEqual(new[] { true, true }, this.pythonInterface.ConnectedPrograms);
+        }
+    }
+
+    [Test]
+    public void Connect_CurrentVersionDoesNotWarn()
+    {
+        this.pythonInterface = new PythonInterface();
+        using (UdpClient python = PythonInterfaceTests.CreatePython())
+        {
+            this.Request(python, new byte[] { headerConnect, protocolVersion });
+            LogAssert.NoUnexpectedReceived();
+        }
+    }
+
+    [Test]
     public void Connect_ReportsOutdatedRacecarSim()
     {
         this.pythonInterface = new PythonInterface();

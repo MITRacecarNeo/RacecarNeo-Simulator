@@ -76,6 +76,16 @@ public class PythonInterface
     /// different program.
     /// </summary>
     private const int sioUdpConnReset = -1744830452;
+
+    /// <summary>
+    /// Shown once when a protocol version 1 library connects. The program keeps running.
+    /// </summary>
+    public const string OutdatedLibraryNotice = "Your Python racecar library is outdated. Your program will keep running (RacecarSim sends it LIDAR and IMU data in the old format), but please update: run 'bash ~/racecar-neo-installer/racecar-student/scripts/update.sh' and choose 'library'.";
+
+    /// <summary>
+    /// The time in seconds OutdatedLibraryNotice stays on screen.
+    /// </summary>
+    private const float outdatedLibraryNoticeTime = 12.0f;
     #endregion
 
     #region Public
@@ -369,7 +379,8 @@ public class PythonInterface
     private readonly ConcurrentDictionary<IPEndPoint, int> clientVersions = new ConcurrentDictionary<IPEndPoint, int>();
 
     /// <summary>
-    /// True if a program uses protocol version 1, whose physics replies use the legacy frame.
+    /// True if a program uses protocol version 1, whose physics replies use the legacy frame and
+    /// whose LIDAR replies have 720 samples (LidarCompat).
     /// Unknown endpoints (for example a Jupyter notebook that never connected) get the current
     /// version.
     /// </summary>
@@ -453,6 +464,10 @@ public class PythonInterface
             {
                 this.clientVersions[new IPEndPoint(request.EndPoint.Address, request.EndPoint.Port)] = request.PythonVersion;
                 reply = new byte[] { (byte)Header.connect, (byte)index.Value };
+                if (request.PythonVersion < PythonInterface.version)
+                {
+                    this.ShowOutdatedLibraryNotice();
+                }
             }
             else
             {
@@ -480,6 +495,26 @@ public class PythonInterface
     {
         Debug.LogError(message);
         LevelManager.ShowMessage(message, Color.red, 5.0f);
+    }
+
+    /// <summary>
+    /// True once OutdatedLibraryNotice has been shown for this level.
+    /// </summary>
+    private bool wasOutdatedLibraryNoticeShown;
+
+    /// <summary>
+    /// Warns, once, that a connected program uses a protocol version 1 library. Does not
+    /// disconnect or block it.
+    /// </summary>
+    private void ShowOutdatedLibraryNotice()
+    {
+        if (this.wasOutdatedLibraryNoticeShown)
+        {
+            return;
+        }
+        this.wasOutdatedLibraryNoticeShown = true;
+        Debug.LogWarning(PythonInterface.OutdatedLibraryNotice);
+        LevelManager.ShowMessage(PythonInterface.OutdatedLibraryNotice, Color.yellow, PythonInterface.outdatedLibraryNoticeTime);
     }
 
     /// <summary>
@@ -709,13 +744,13 @@ public class PythonInterface
                         racecar.Drive.MaxSpeed = BitConverter.ToSingle(data, 4);
                         break;
 
+                    // Protocol version 1 libraries read 720 samples over 360 degrees
                     case Header.lidar_get_num_samples:
-                        sendData = BitConverter.GetBytes(Lidar.NumSamples);
+                        sendData = BitConverter.GetBytes(LidarCompat.NumSamples(this.IsLegacyClient(endPoint)));
                         break;
 
                     case Header.lidar_get_samples:
-                        sendData = new byte[sizeof(float) * Lidar.NumSamples];
-                        Buffer.BlockCopy(racecar.Lidar.Samples, 0, sendData, 0, sendData.Length);
+                        sendData = LidarCompat.SamplesBytes(racecar.Lidar.Samples, this.IsLegacyClient(endPoint));
                         break;
 
                     case Header.physics_get_linear_acceleration:
@@ -1051,8 +1086,7 @@ public class PythonInterface
                 break;
 
             case Header.lidar_get_samples:
-                byte[] sendData = new byte[sizeof(float) * Lidar.NumSamples];
-                Buffer.BlockCopy(racecar.Lidar.Samples, 0, sendData, 0, sendData.Length);
+                byte[] sendData = LidarCompat.SamplesBytes(racecar.Lidar.Samples, this.IsLegacyClient(receiveEndPoint));
                 this.TrySend(this.udpClientAsync, sendData, receiveEndPoint);
                 break;
 
