@@ -94,6 +94,24 @@ public class MenuSettingsTests
     }
 
     [Test]
+    public void MenuLayout_CourseIdSaysWhereToFindIt()
+    {
+        // The Course ID field keeps its name (and Settings.Username key); the line under it says where the value comes from
+        string path = System.IO.Path.Combine(Application.dataPath, "UI", "Menu", "MainMenu.uxml");
+        System.Xml.Linq.XElement[] elements = System.Xml.Linq.XDocument.Load(path).Descendants().ToArray();
+        System.Xml.Linq.XElement field = elements.Single(element => (string)element.Attribute("name") == "username");
+        Assert.AreEqual("TextField", field.Name.LocalName);
+        Assert.AreEqual("32", (string)field.Attribute("max-length"));
+
+        System.Xml.Linq.XElement row = field.Parent;
+        Assert.AreEqual("Course ID", (string)row.Elements().First().Attribute("text"));
+        System.Xml.Linq.XElement hint = row.ElementsAfterSelf().FirstOrDefault();
+        Assert.IsNotNull(hint, "No helper text after the Course ID row");
+        Assert.AreEqual("Label", hint.Name.LocalName);
+        Assert.AreEqual("Copy the Course ID shown on your lab's Autograder page", (string)hint.Attribute("text"));
+    }
+
+    [Test]
     public void ShellCode_ReadsAndWritesHex()
     {
         Assert.IsTrue(MenuController.TryParseShellCode("#FF8000", out Color color));
