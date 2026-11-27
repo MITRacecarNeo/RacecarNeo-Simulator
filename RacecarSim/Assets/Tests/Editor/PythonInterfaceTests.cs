@@ -94,8 +94,119 @@ public class PythonInterfaceTests
         using (UdpClient python = PythonInterfaceTests.CreatePython())
         {
             this.Request(python, new byte[] { headerConnect, protocolVersion });
+
+            // A connect inside the window is a resend of the first and gets no second reply (RC27-56)
+            PythonInterfaceTests.WaitPastConnectWindow();
             byte[] reply = this.Request(python, new byte[] { headerConnect, protocolVersion });
             CollectionAssert.AreEqual(new byte[] { headerConnect, 0 }, reply);
+        }
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    public void Connect_ResentWhileBusy_GetsOneReply(int version)
+    {
+        // racecar_core resends connect every 0.25 s; a frame longer than that queues several (RC27-56)
+        this.pythonInterface = new PythonInterface();
+        using (UdpClient python = PythonInterfaceTests.CreatePython())
+        {
+            PythonInterfaceTests.SendConnects(python, version, 3);
+            this.pythonInterface.ProcessPendingRequests();
+
+            byte[][] replies = PythonInterfaceTests.Replies(python);
+            Assert.AreEqual(1, replies.Length, "connect replies");
+            CollectionAssert.AreEqual(new byte[] { headerConnect, 0 }, replies[0]);
+        }
+    }
+
+    [Test]
+    public void Connect_ResentInsideWindow_GetsNoSecondReply()
+    {
+        this.pythonInterface = new PythonInterface();
+        using (UdpClient python = PythonInterfaceTests.CreatePython())
+        {
+            this.Request(python, new byte[] { headerConnect, protocolVersion });
+            PythonInterfaceTests.SendConnects(python, protocolVersion, 1);
+            this.pythonInterface.ProcessPendingRequests();
+
+            Assert.IsEmpty(PythonInterfaceTests.Replies(python));
+            CollectionAssert.AreEqual(new[] { true }, this.pythonInterface.ConnectedPrograms);
+        }
+    }
+
+    [Test]
+    public void Connect_RetryAfterWindow_IsAnswered()
+    {
+        // The reply to the first connect may have been lost
+        this.pythonInterface = new PythonInterface();
+        using (UdpClient python = PythonInterfaceTests.CreatePython())
+        {
+            this.Request(python, new byte[] { headerConnect, protocolVersion });
+            PythonInterfaceTests.WaitPastConnectWindow();
+            PythonInterfaceTests.SendConnects(python, protocolVersion, 2);
+            this.pythonInterface.ProcessPendingRequests();
+
+            byte[][] replies = PythonInterfaceTests.Replies(python);
+            Assert.AreEqual(1, replies.Length, "connect replies");
+            CollectionAssert.AreEqual(new byte[] { headerConnect, 0 }, replies[0]);
+        }
+    }
+
+    [Test]
+    public void Connect_TwoProgramsInOneDrain_EachGetTheirReply()
+    {
+        LevelManager.NumPlayers = 2;
+        this.pythonInterface = new PythonInterface();
+        using (UdpClient first = PythonInterfaceTests.CreatePython())
+        using (UdpClient second = PythonInterfaceTests.CreatePython())
+        {
+            PythonInterfaceTests.SendConnects(first, protocolVersion, 2);
+            PythonInterfaceTests.SendConnects(second, protocolVersion, 2);
+            this.pythonInterface.ProcessPendingRequests();
+
+            byte[][] firstReplies = PythonInterfaceTests.Replies(first);
+            byte[][] secondReplies = PythonInterfaceTests.Replies(second);
+            Assert.AreEqual(1, firstReplies.Length, "first program's replies");
+            Assert.AreEqual(1, secondReplies.Length, "second program's replies");
+            CollectionAssert.AreEquivalent(new byte[] { 0, 1 }, new[] { firstReplies[0][1], secondReplies[0][1] });
+            CollectionAssert.AreEqual(new[] { true, true }, this.pythonInterface.ConnectedPrograms);
+        }
+    }
+
+    [Test]
+    public void Connect_AfterExit_IsAnsweredAtOnce()
+    {
+        this.pythonInterface = new PythonInterface();
+        using (UdpClient python = PythonInterfaceTests.CreatePython())
+        {
+            this.Request(python, new byte[] { headerConnect, protocolVersion });
+            python.Send(new byte[] { headerPythonExit }, 1, new IPEndPoint(IPAddress.Loopback, asyncPort));
+            Stopwatch timer = Stopwatch.StartNew();
+            while (this.pythonInterface.ConnectedPrograms.Length > 0 && timer.ElapsedMilliseconds < 2000)
+            {
+                this.pythonInterface.ProcessPendingRequests();
+            }
+
+            CollectionAssert.AreEqual(new byte[] { headerConnect, 0 }, this.Request(python, new byte[] { headerConnect, protocolVersion }));
+        }
+    }
+
+    [Test]
+    public void Connect_NoFreeCar_AnswersEveryRequestAsBefore()
+    {
+        this.pythonInterface = new PythonInterface();
+        using (UdpClient first = PythonInterfaceTests.CreatePython())
+        using (UdpClient second = PythonInterfaceTests.CreatePython())
+        {
+            this.Request(first, new byte[] { headerConnect, protocolVersion });
+            LogAssert.Expect(LogType.Error, new Regex("every car already has a connected program"));
+            LogAssert.Expect(LogType.Error, new Regex("every car already has a connected program"));
+            PythonInterfaceTests.SendConnects(second, protocolVersion, 2);
+            this.pythonInterface.ProcessPendingRequests();
+
+            byte[][] replies = PythonInterfaceTests.Replies(second);
+            Assert.AreEqual(2, replies.Length, "error replies");
+            CollectionAssert.AreEqual(new byte[] { headerError, 3 }, replies[1]);
         }
     }
 
@@ -148,6 +259,7 @@ public class PythonInterfaceTests
             CollectionAssert.AreEqual(new byte[] { headerConnect, 0 }, this.Request(first, new byte[] { headerConnect, 1 }));
 
             // Reconnecting, or a second outdated program, stays connected without another notice
+            PythonInterfaceTests.WaitPastConnectWindow();
             CollectionAssert.AreEqual(new byte[] { headerConnect, 0 }, this.Request(first, new byte[] { headerConnect, 1 }));
             CollectionAssert.AreEqual(new byte[] { headerConnect, 1 }, this.Request(second, new byte[] { headerConnect, 1 }));
             LogAssert.NoUnexpectedReceived();
@@ -266,6 +378,45 @@ public class PythonInterfaceTests
         UdpClient client = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         client.Client.ReceiveTimeout = 2000;
         return client;
+    }
+
+    /// <summary>
+    /// Sends connect requests back to back, then waits until the async thread has queued them, so
+    /// the next ProcessPendingRequests drains them together, as in one long frame.
+    /// </summary>
+    private static void SendConnects(UdpClient python, int version, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            python.Send(new byte[] { headerConnect, (byte)version }, 2, new IPEndPoint(IPAddress.Loopback, asyncPort));
+        }
+        System.Threading.Thread.Sleep(300);
+    }
+
+    /// <summary>
+    /// Every packet that reaches the program within half a second.
+    /// </summary>
+    private static byte[][] Replies(UdpClient python)
+    {
+        System.Collections.Generic.List<byte[]> replies = new System.Collections.Generic.List<byte[]>();
+        Stopwatch timer = Stopwatch.StartNew();
+        while (timer.ElapsedMilliseconds < 500)
+        {
+            if (python.Available > 0)
+            {
+                IPEndPoint from = new IPEndPoint(IPAddress.Any, 0);
+                replies.Add(python.Receive(ref from));
+            }
+        }
+        return replies.ToArray();
+    }
+
+    /// <summary>
+    /// Waits until a repeated connect counts as a new request rather than a resend (RC27-56).
+    /// </summary>
+    private static void WaitPastConnectWindow()
+    {
+        System.Threading.Thread.Sleep(1100);
     }
 
     /// <summary>

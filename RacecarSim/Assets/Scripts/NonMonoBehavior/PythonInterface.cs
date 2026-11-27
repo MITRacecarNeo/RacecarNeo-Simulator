@@ -83,6 +83,12 @@ public class PythonInterface
     public const string OutdatedLibraryNotice = "Your Python racecar library is outdated. Your program will keep running (RacecarSim sends it LIDAR and IMU data in the old format), but please update: run 'bash ~/racecar-neo-installer/racecar-student/scripts/update.sh' and choose 'library'.";
 
     /// <summary>
+    /// A connect from an already paired program within this many real seconds of its last connect
+    /// reply is a resend and gets no second reply (RC27-56).
+    /// </summary>
+    public const double ConnectResendWindow = 1.0;
+
+    /// <summary>
     /// The time in seconds OutdatedLibraryNotice stays on screen.
     /// </summary>
     private const float outdatedLibraryNoticeTime = 12.0f;
@@ -459,10 +465,17 @@ public class PythonInterface
         byte[] reply;
         if (request.PythonVersion >= PythonInterface.oldestSupportedVersion && request.PythonVersion <= PythonInterface.version)
         {
+            if (this.IsResentConnect(request))
+            {
+                return;
+            }
+
             int? index = this.ConnectSyncClient(request.EndPoint);
             if (index.HasValue)
             {
-                this.clientVersions[new IPEndPoint(request.EndPoint.Address, request.EndPoint.Port)] = request.PythonVersion;
+                IPEndPoint endPoint = new IPEndPoint(request.EndPoint.Address, request.EndPoint.Port);
+                this.clientVersions[endPoint] = request.PythonVersion;
+                this.connectReplyTimes[endPoint] = PythonInterface.connectClock.Elapsed.TotalSeconds;
                 reply = new byte[] { (byte)Header.connect, (byte)index.Value };
                 if (request.PythonVersion < PythonInterface.version)
                 {
@@ -486,6 +499,35 @@ public class PythonInterface
             reply = PythonInterface.ErrorPacket(Error.racecarsim_outdated);
         }
         this.TrySend(this.udpClientAsync, reply, request.EndPoint);
+    }
+
+    /// <summary>
+    /// Real time at which each paired program was last sent a connect reply, by endpoint. Main thread only.
+    /// </summary>
+    private readonly Dictionary<IPEndPoint, double> connectReplyTimes = new Dictionary<IPEndPoint, double>();
+
+    /// <summary>
+    /// Real-time clock for ConnectResendWindow (frame time does not advance while a frame is long).
+    /// </summary>
+    private static readonly Stopwatch connectClock = Stopwatch.StartNew();
+
+    /// <summary>
+    /// True if a connect request is a resend from a program already paired with the same protocol
+    /// version and answered less than ConnectResendWindow seconds ago.
+    /// </summary>
+    /// <remarks>
+    /// racecar_core resends connect every 0.25 s until it gets a reply, so a frame longer than
+    /// that queues several requests; a second reply would reach the program's start/update loop,
+    /// which libraries up to 822f59f treat as an error and exit (RC27-56). A retry after the
+    /// window (its reply may have been lost) is answered.
+    /// </remarks>
+    private bool IsResentConnect(PendingRequest request)
+    {
+        IPEndPoint endPoint = new IPEndPoint(request.EndPoint.Address, request.EndPoint.Port);
+        return this.pythonEndPoints.Contains(endPoint)
+            && this.clientVersions.TryGetValue(endPoint, out int clientVersion) && clientVersion == request.PythonVersion
+            && this.connectReplyTimes.TryGetValue(endPoint, out double repliedAt)
+            && PythonInterface.connectClock.Elapsed.TotalSeconds - repliedAt < PythonInterface.ConnectResendWindow;
     }
 
     /// <summary>
@@ -589,6 +631,7 @@ public class PythonInterface
         if (this.pythonEndPoints[index] != null)
         {
             this.clientVersions.TryRemove(this.pythonEndPoints[index], out _);
+            this.connectReplyTimes.Remove(this.pythonEndPoints[index]);
         }
         this.pythonEndPoints[index] = null;
         Racecar racecar = LevelManager.GetCar(index);
