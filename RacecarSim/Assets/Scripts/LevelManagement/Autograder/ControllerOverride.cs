@@ -3,6 +3,14 @@
 /// <summary>
 /// Predefined controller inputs which are used instead of the physical controller.
 /// </summary>
+/// <remarks>
+/// Triggers, joysticks, and the held button apply for the whole level. The presses in
+/// buttonPresses are on demand, not timed: the next one starts on the frame the program first
+/// asks was_pressed for that button, then is down for buttonPressTime and is released. A press
+/// therefore cannot be missed by a program that starts late or checks the button only now and
+/// then. is_down and was_released report only a press that was_pressed has started, so a program
+/// that waits for a scripted press must check was_pressed, as the lab templates do.
+/// </remarks>
 public class ControllerOverride : MonoBehaviour
 {
     #region Set in Unity Editor
