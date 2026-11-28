@@ -9329,7 +9329,7 @@ GameObject:
   - component: {fileID: 467495098}
   - component: {fileID: 467495100}
   - component: {fileID: 467495099}
-  m_Layer: 0
+  m_Layer: 2
   m_Name: Penalty
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -30144,7 +30144,7 @@ GameObject:
   - component: {fileID: 1542623518}
   - component: {fileID: 1542623520}
   - component: {fileID: 1542623519}
-  m_Layer: 0
+  m_Layer: 2
   m_Name: Penalty
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -31856,7 +31856,7 @@ GameObject:
   - component: {fileID: 1627451454}
   - component: {fileID: 1627451456}
   - component: {fileID: 1627451455}
-  m_Layer: 0
+  m_Layer: 2
   m_Name: Penalty
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -38099,7 +38099,7 @@ GameObject:
   - component: {fileID: 1931960800}
   - component: {fileID: 1931960802}
   - component: {fileID: 1931960801}
-  m_Layer: 0
+  m_Layer: 2
   m_Name: Penalty
   m_TagString: Untagged
   m_Icon: {fileID: 0}

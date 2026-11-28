@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 /// <summary>
@@ -45,6 +46,46 @@ public class AutograderTriggerLayerTests
                     Assert.IsFalse(Physics.GetIgnoreLayerCollision(layer, carLayer), $"{name} does not collide with the car's layer {carLayer}, so the task never completes");
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Time-trial scenes whose slalom penalty zones (invisible SlalomCone triggers) are scene objects.
+    /// </summary>
+    public static readonly string[] SlalomPenaltyScenes =
+    {
+        "Assets/Scenes/Community/Greece_FinalAutograder/FinalAutograder_TimeTrial2025.unity",
+        "Assets/Scenes/Community/Greece_FinalAutograder/FinalAutograder_TimeTrial2026.unity",
+        "Assets/Scenes/Community/Greece_Final_TimeTrial2025.unity",
+        "Assets/Scenes/Community/Greece_Final_TimeTrial2026.unity",
+    };
+
+    [TestCaseSource(nameof(SlalomPenaltyScenes))]
+    public void SlalomPenaltyZones_AreHiddenFromSensorsButReachableByTheCar(string scenePath)
+    {
+        int[] carLayers = AutograderTriggerLayerTests.CarColliderLayers();
+        UnityEngine.SceneManagement.Scene scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
+        try
+        {
+            SlalomCone[] zones = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<SlalomCone>(true)).ToArray();
+            Assert.IsNotEmpty(zones, "the scene has slalom penalty zones");
+            foreach (SlalomCone zone in zones)
+            {
+                foreach (Collider trigger in zone.GetComponents<Collider>().Where(collider => collider.isTrigger && zone.GetComponentsInChildren<Renderer>(true).Length == 0))
+                {
+                    int layer = trigger.gameObject.layer;
+                    string name = $"{scenePath}: {zone.transform.parent?.name}/{zone.name} (layer {layer} {LayerMask.LayerToName(layer)})";
+                    Assert.AreEqual(0, Constants.IgnoreUIMask & (1 << layer), $"{name} is hit by the LIDAR and depth raycasts");
+                    foreach (int carLayer in carLayers)
+                    {
+                        Assert.IsFalse(Physics.GetIgnoreLayerCollision(layer, carLayer), $"{name} does not collide with the car's layer {carLayer}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            EditorSceneManager.CloseScene(scene, true);
         }
     }
 
