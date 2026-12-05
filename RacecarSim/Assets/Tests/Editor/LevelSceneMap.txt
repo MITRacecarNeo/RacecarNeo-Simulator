@@ -45,6 +45,35 @@ NeoLabs/Lab I: Wall Follower [autograder 3]	76	Assets/Scenes/HMC_Labs/Lab4BAutog
 NeoLabs/Lab I: Wall Follower [autograder 4]	77	Assets/Scenes/HMC_Labs/Lab4BAutograder/Lab4B_4_Posts.unity
 NeoLabs/Lab I: Wall Follower [autograder 5]	78	Assets/Scenes/HMC_Labs/Lab4BAutograder/Lab4B_5_Full.unity
 NeoLabs/Lab I: Wall Follower [autograder 6]	79	Assets/Scenes/HMC_Labs/Lab4BAutograder/Lab4B_6_Organic.unity
+Final/Mini Grand Prix: Fall 2026	131	Assets/Scenes/GrandPrixFiles/MGP/MGP2026Fa.unity
+Final/Mini Grand Prix: Fall 2026 [autograder 1]	132	Assets/Scenes/GrandPrixFiles/MGP/MGP2026Fa_Autograder.unity
+Final/Grand Prix 2026	129	Assets/Scenes/GrandPrixFiles/GrandPrix2026.unity
+Final/Micro Grand Prix 2026	128	Assets/Scenes/GrandPrixFiles/uGP/uGP2026.unity
+Final/Mini Grand Prix: Fall 2025	119	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa.unity
+Final/Mini Grand Prix: Fall 2025 [random]	120	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis1.unity
+Final/Mini Grand Prix: Fall 2025 [random]	121	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis2.unity
+Final/Mini Grand Prix: Fall 2025 [random]	122	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis3.unity
+Final/Mini Grand Prix: Fall 2025 [random]	123	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis4.unity
+Final/Mini Grand Prix: Fall 2025 [random]	124	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis5.unity
+Final/Mini Grand Prix: Fall 2025 [random]	125	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis6.unity
+Final/Grand Prix 2025	118	Assets/Scenes/GrandPrixFiles/GrandPrix2025.unity
+Final/Mini Grand Prix: Spring 2025	116	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Sp.unity
+Final/Micro Grand Prix 2025	115	Assets/Scenes/GrandPrixFiles/uGP/uGP2025.unity
+Final/Mini Grand Prix: Fall 2024	111	Assets/Scenes/GrandPrixFiles/MGP/MGP2024Fa.unity
+Final/Grand Prix 2024	99	Assets/Scenes/GrandPrixFiles/GrandPrix2024.unity
+Final/Mini Grand Prix: Spring 2024	98	Assets/Scenes/GrandPrixFiles/MGP/MGP2024Sp.unity
+Final/Mini Grand Prix: Fall 2023	91	Assets/Scenes/GrandPrixFiles/MGP/MGP2023Fa.unity
+Final/Grand Prix 2022	90	Assets/Scenes/GrandPrixFiles/GrandPrix2022.unity
+Final/Grand Prix 2021	89	Assets/Scenes/GrandPrixFiles/GrandPrix2021.unity
+Final/Grand Prix 2020	18	Assets/Scenes/GrandPrixFiles/GrandPrix2020.unity
+Final/Grand Prix 2020 [autograder 1]	88	Assets/Scenes/HMC_Labs/FinalAutograder/Final_GrandPrix.unity
+Final/Time Trial 2020	17	Assets/Scenes/GrandPrixFiles/TimeTrial.unity
+Final/Time Trial 2020 [autograder 1]	87	Assets/Scenes/HMC_Labs/FinalAutograder/Final_TimeTrial.unity
+PubLev/[Greece] Time Trial 2026	126	Assets/Scenes/Community/Greece_Final_TimeTrial2026.unity
+PubLev/[Greece] Time Trial 2026 [autograder 1]	127	Assets/Scenes/Community/Greece_FinalAutograder/FinalAutograder_TimeTrial2026.unity
+PubLev/[Greece] Time Trial 2025	112	Assets/Scenes/Community/Greece_Final_TimeTrial2025.unity
+PubLev/[Greece] Time Trial 2025 [autograder 1]	113	Assets/Scenes/Community/Greece_FinalAutograder/FinalAutograder_TimeTrial2025.unity
+PubLev/[Greece] Grand Prix 2025	114	Assets/Scenes/Community/Greece_Final_GrandPrix2025.unity
 LegacyLabs/Lab 1: Driving in Shapes	3	Assets/Scenes/HMC_Labs/Lab1.unity
 LegacyLabs/Lab 1: Driving in Shapes [autograder 1]	22	Assets/Scenes/HMC_Labs/Lab1Autograder/Lab1_1_Straight.unity
 LegacyLabs/Lab 1: Driving in Shapes [autograder 2]	23	Assets/Scenes/HMC_Labs/Lab1Autograder/Lab1_2_Reverse.unity
@@ -124,30 +153,3 @@ LegacyLabs/Cone Slalom: Hard	12	Assets/Scenes/HMC_Labs/Phase1Hard.unity
 LegacyLabs/Cone Slalom: Hard [autograder 1]	66	Assets/Scenes/HMC_Labs/Phase1AutograderHard/P1Hard_1_Close.unity
 LegacyLabs/Cone Slalom: Hard [autograder 2]	67	Assets/Scenes/HMC_Labs/Phase1AutograderHard/P1Hard_2_Hill.unity
 LegacyLabs/Cone Slalom: Hard [autograder 3]	68	Assets/Scenes/HMC_Labs/Phase1AutograderHard/P1Hard_3_Full.unity
-Final/Grand Prix 2026	129	Assets/Scenes/GrandPrixFiles/GrandPrix2026.unity
-Final/Micro Grand Prix 2026	128	Assets/Scenes/GrandPrixFiles/uGP/uGP2026.unity
-Final/Mini Grand Prix: Fall 2025	119	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa.unity
-Final/Mini Grand Prix: Fall 2025 [random]	120	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis1.unity
-Final/Mini Grand Prix: Fall 2025 [random]	121	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis2.unity
-Final/Mini Grand Prix: Fall 2025 [random]	122	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis3.unity
-Final/Mini Grand Prix: Fall 2025 [random]	123	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis4.unity
-Final/Mini Grand Prix: Fall 2025 [random]	124	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis5.unity
-Final/Mini Grand Prix: Fall 2025 [random]	125	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Fa_Variants/Metropolis6.unity
-Final/Grand Prix 2025	118	Assets/Scenes/GrandPrixFiles/GrandPrix2025.unity
-Final/Mini Grand Prix: Spring 2025	116	Assets/Scenes/GrandPrixFiles/MGP/MGP2025Sp.unity
-Final/Micro Grand Prix 2025	115	Assets/Scenes/GrandPrixFiles/uGP/uGP2025.unity
-Final/Mini Grand Prix: Fall 2024	111	Assets/Scenes/GrandPrixFiles/MGP/MGP2024Fa.unity
-Final/Grand Prix 2024	99	Assets/Scenes/GrandPrixFiles/GrandPrix2024.unity
-Final/Mini Grand Prix: Spring 2024	98	Assets/Scenes/GrandPrixFiles/MGP/MGP2024Sp.unity
-Final/Mini Grand Prix: Fall 2023	91	Assets/Scenes/GrandPrixFiles/MGP/MGP2023Fa.unity
-Final/Grand Prix 2022	90	Assets/Scenes/GrandPrixFiles/GrandPrix2022.unity
-Final/Grand Prix 2021	89	Assets/Scenes/GrandPrixFiles/GrandPrix2021.unity
-Final/Grand Prix 2020	18	Assets/Scenes/GrandPrixFiles/GrandPrix2020.unity
-Final/Grand Prix 2020 [autograder 1]	88	Assets/Scenes/HMC_Labs/FinalAutograder/Final_GrandPrix.unity
-Final/Time Trial 2020	17	Assets/Scenes/GrandPrixFiles/TimeTrial.unity
-Final/Time Trial 2020 [autograder 1]	87	Assets/Scenes/HMC_Labs/FinalAutograder/Final_TimeTrial.unity
-PubLev/[Greece] Time Trial 2026	126	Assets/Scenes/Community/Greece_Final_TimeTrial2026.unity
-PubLev/[Greece] Time Trial 2026 [autograder 1]	127	Assets/Scenes/Community/Greece_FinalAutograder/FinalAutograder_TimeTrial2026.unity
-PubLev/[Greece] Time Trial 2025	112	Assets/Scenes/Community/Greece_Final_TimeTrial2025.unity
-PubLev/[Greece] Time Trial 2025 [autograder 1]	113	Assets/Scenes/Community/Greece_FinalAutograder/FinalAutograder_TimeTrial2025.unity
-PubLev/[Greece] Grand Prix 2025	114	Assets/Scenes/Community/Greece_Final_GrandPrix2025.unity

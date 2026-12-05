@@ -18,6 +18,13 @@ public class KeyPoint : MonoBehaviour, IComparable<KeyPoint>
     /// </summary>
     [SerializeField]
     private int checkpointIndex = 0;
+
+    /// <summary>
+    /// When true, a car counts only while moving along the key point's forward direction, so a
+    /// line crossed backward does not count.
+    /// </summary>
+    [SerializeField]
+    private bool oneWay = false;
     #endregion
 
     #region Public Interface
@@ -50,7 +57,7 @@ public class KeyPoint : MonoBehaviour, IComparable<KeyPoint>
     private void OnTriggerEnter(Collider other)
     {
         Racecar car = other.attachedRigidbody != null ? other.attachedRigidbody.GetComponent<Racecar>() : null;
-        if (car != null)
+        if (car != null && (!this.oneWay || Vector3.Dot(other.attachedRigidbody.linearVelocity, this.transform.forward) > 0))
         {
             switch (this.Type)
             {

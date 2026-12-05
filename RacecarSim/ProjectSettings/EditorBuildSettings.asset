@@ -398,4 +398,10 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/CarWorld.unity
     guid: 5e29feb028f3b5c4aadfdba603388a65
+  - enabled: 1
+    path: Assets/Scenes/GrandPrixFiles/MGP/MGP2026Fa.unity
+    guid: efc2c72414a968347a18887c08fe05d7
+  - enabled: 1
+    path: Assets/Scenes/GrandPrixFiles/MGP/MGP2026Fa_Autograder.unity
+    guid: 4d0d8d12baab0554f81ede406d605b7a
   m_configObjects: {}

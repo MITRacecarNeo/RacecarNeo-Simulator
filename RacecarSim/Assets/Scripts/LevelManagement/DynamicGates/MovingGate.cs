@@ -2,8 +2,8 @@
 using UnityEngine;
 
 /// <summary>
-/// Moves a gate back and forth along a world direction: out by moveDistance, hold, back to the
-/// start, hold, repeating.
+/// Moves a gate back and forth along a world direction: after an optional start delay, out by
+/// moveDistance, hold, back to the start, hold, repeating.
 /// </summary>
 public class MovingGate : MonoBehaviour
 {
@@ -31,6 +31,12 @@ public class MovingGate : MonoBehaviour
     /// </summary>
     [SerializeField]
     private Vector3 direction = Vector3.up;
+
+    /// <summary>
+    /// The time the gate waits at its start before the first move (in seconds).
+    /// </summary>
+    [SerializeField]
+    private float startDelay = 0.0f;
     #endregion
 
     /// <summary>
@@ -46,6 +52,10 @@ public class MovingGate : MonoBehaviour
 
     private IEnumerator MoveCoroutine()
     {
+        if (this.startDelay > 0)
+        {
+            yield return new WaitForSeconds(this.startDelay);
+        }
         while (true)
         {
             yield return this.StartCoroutine(this.MoveToPosition(this.startPosition + this.direction * this.moveDistance));

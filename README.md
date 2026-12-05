@@ -4,10 +4,11 @@ _The MIT Beaver Works RACECAR simulation environment_
 
 You can learn more about RacecarSim and download the current version [here](https://sites.mit.edu/mit-racecar/resources/).
 
-> **Note**: As of update v2.9.5, the Racecar Neo Simulator is built using Unity `v6000.4.5f1`. Any older (or newer) versions of Unity are not supported. Migration to a newer version of Unity or opening the project in an older version of Unity may be risky and cause unexpected results.
+> **Note**: As of update v2.9.6, the Racecar Neo Simulator is built using Unity `v6000.4.5f1`. Any older (or newer) versions of Unity are not supported. Migration to a newer version of Unity or opening the project in an older version of Unity may be risky and cause unexpected results.
 
 ## Table of Contents
 - [Changelog](#changelog)
+    - [v2.9.6](#v296-update---mini-grand-prix-fall-2026-1252026)
     - [v2.9.5](#v295-update---mapped-worlds-1172026)
     - [v2.9.4](#v294-update---new-look-10102026)
     - [v2.9.3](#v293-update---sensors-and-actuators-1092026)
@@ -25,6 +26,22 @@ You can learn more about RacecarSim and download the current version [here](http
 - [Modeling Error](#modeling-error)
 
 ## Changelog
+
+### v2.9.6 Update - Mini Grand Prix Fall 2026 [12/5/2026]
+**Requirements**
+- No change: use racecar_core `v2.9.3-sim`. Score codes keep their format.
+
+**Mini Grand Prix: Fall 2026**
+- New course in Map select > Grand Prix: Mini Grand Prix: Fall 2026, for
+  Exploration, Race (1 or 2 cars), and Autograder.
+- Two cars start side by side on the top lane. The checkpoint gate leads
+  into a city grid: follow the blue, green, and red lines, or the
+  stoplights at every intersection (orange right, purple left, pink
+  straight, red stop).
+- Yellow walls lift and lower on a 10 second cycle. Touching any wall
+  sends the car back to the last checkpoint it passed.
+- The checkpoint and the finish line count only when crossed in the
+  direction of the race.
 
 ### v2.9.5 Update - Mapped Worlds [11/7/2026]
 **Requirements**

@@ -429,6 +429,28 @@ public class LevelCollection
             {
                 new LevelInfo()
                 {
+                    DisplayName = "Mini Grand Prix: Fall 2026",
+                    Id = "mini-grand-prix-fall-2026",
+                    BuildIndex = 131,
+                    IsRaceable = true,
+                    NumCheckpoints = 1,
+                    MaxCars = 2,
+                    AutograderBuildIndex = 132,
+                    AutograderLevelCode = "mgp2026_fall",
+                    AutograderLevels = new AutograderLevelInfo[]
+                    {
+                        new AutograderLevelInfo()
+                        {
+                            Title = "Mini Grand Prix: Fall 2026",
+                            Description = "Navigate through the course.",
+                            MaxPoints = 25,
+                            TimeLimit = 300,
+                            TimeBonuses = new Vector2[]{ new Vector2(50, 3), new Vector2(65, 2), new Vector2(80, 1), new Vector2(100, 0), new Vector2(130, -1), new Vector2(180, -3), new Vector2(float.PositiveInfinity, -5) }
+                        }
+                    }
+                },
+                new LevelInfo()
+                {
                     DisplayName = "Grand Prix 2026",
                     Id = "grand-prix-2026",
                     BuildIndex = 129,

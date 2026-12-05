@@ -1,0 +1,635 @@
+{
+  "schema": "racecar-course/1",
+  "name": "Mini Grand Prix: Fall 2026",
+  "id": "mini-grand-prix-fall-2026",
+  "cell_m": 0.762,
+  "frame": "cells; x east, z north, y up; origin at the south-west corner of the outer wall's bounding box; headings and yaw in degrees clockwise from north (east = 90)",
+  "size_cells": [20, 20],
+  "walls": [
+    {
+      "id": "outer",
+      "closed": true,
+      "points": [[2, 20], [18, 20], [20, 18], [20, 2], [18, 0], [2, 0], [0, 2], [0, 18]]
+    },
+    {
+      "id": "inner-north-west",
+      "closed": false,
+      "points": [[17, 14], [17, 17], [3, 17], [3, 3], [6, 3]]
+    },
+    {
+      "id": "inner-south-east",
+      "closed": false,
+      "points": [[8, 3], [17, 3], [17, 9]]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "pillar-6-7",
+      "min": [5, 14],
+      "max": [6, 15]
+    },
+    {
+      "id": "pillar-9-7",
+      "min": [8, 14],
+      "max": [9, 15]
+    },
+    {
+      "id": "pillar-12-7",
+      "min": [11, 14],
+      "max": [12, 15]
+    },
+    {
+      "id": "pillar-15-7",
+      "min": [14, 14],
+      "max": [15, 15]
+    },
+    {
+      "id": "pillar-6-10",
+      "min": [5, 11],
+      "max": [6, 12]
+    },
+    {
+      "id": "pillar-9-10",
+      "min": [8, 11],
+      "max": [9, 12]
+    },
+    {
+      "id": "pillar-12-10",
+      "min": [11, 11],
+      "max": [12, 12]
+    },
+    {
+      "id": "pillar-6-13",
+      "min": [5, 8],
+      "max": [6, 9]
+    },
+    {
+      "id": "pillar-9-13",
+      "min": [8, 8],
+      "max": [9, 9]
+    },
+    {
+      "id": "pillar-12-13",
+      "min": [11, 8],
+      "max": [12, 9]
+    },
+    {
+      "id": "pillar-15-13",
+      "min": [14, 8],
+      "max": [15, 9]
+    },
+    {
+      "id": "pillar-6-16",
+      "min": [5, 5],
+      "max": [6, 6]
+    },
+    {
+      "id": "pillar-9-16",
+      "min": [8, 5],
+      "max": [9, 6]
+    },
+    {
+      "id": "pillar-12-16",
+      "min": [11, 5],
+      "max": [12, 6]
+    },
+    {
+      "id": "pillar-15-16",
+      "min": [14, 5],
+      "max": [15, 6]
+    },
+    {
+      "id": "divider-east",
+      "min": [14, 11],
+      "max": [20, 12]
+    }
+  ],
+  "movingWalls": [
+    {
+      "id": "lane-west-1",
+      "from": [1.5, 17],
+      "to": [3, 17],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "lane-west-2",
+      "from": [0, 14],
+      "to": [1.5, 14],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "lane-west-3",
+      "from": [1.5, 11],
+      "to": [3, 11],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "lane-west-4",
+      "from": [0, 8],
+      "to": [1.5, 8],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "grid-1",
+      "from": [8.5, 17],
+      "to": [8.5, 15],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "grid-2",
+      "from": [11.5, 14],
+      "to": [11.5, 12],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "grid-3",
+      "from": [5.5, 8],
+      "to": [5.5, 6],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "grid-4",
+      "from": [11.5, 8],
+      "to": [11.5, 6],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "grid-5",
+      "from": [11.5, 5],
+      "to": [11.5, 3],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "grid-6",
+      "from": [12, 8.5],
+      "to": [14, 8.5],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "grid-7",
+      "from": [15, 8.5],
+      "to": [17, 8.5],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    },
+    {
+      "id": "exit-south",
+      "from": [6, 3],
+      "to": [8, 3],
+      "motion": {
+        "axis": "up",
+        "distance": "wallHeight",
+        "hold_s": 3.0,
+        "move_s": 2.0,
+        "phase_s": 0.0
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "main",
+      "color": "blue",
+      "layer": 0,
+      "closed": true,
+      "points": [[6, 4], [5, 4], [4, 5], [4, 6], [5, 7], [6, 7], [7, 8], [7, 9], [8, 10], [9, 10], [10, 11], [10, 12], [9, 13], [8, 13], [7, 12], [7, 11], [6, 10], [5, 10], [4, 11], [4, 15], [5, 16], [12, 16], [13, 15], [13, 14], [14, 13], [17, 13], [19, 15], [19, 17], [17, 19], [3, 19], [1, 17], [1, 16], [2, 15], [2, 13], [1, 12], [1, 10], [2, 9], [2, 7], [1, 6], [1, 3], [3, 1], [17, 1], [19, 3], [19, 8], [17, 10], [11, 10], [10, 9], [10, 8], [9, 7], [8, 7], [7, 6], [7, 5]]
+    },
+    {
+      "id": "start-lane-2",
+      "color": "blue",
+      "layer": 1,
+      "points": [[3, 18], [18, 18]]
+    },
+    {
+      "id": "truss-1",
+      "color": "blue",
+      "layer": 1,
+      "points": [[5, 18], [6, 19]]
+    },
+    {
+      "id": "truss-2",
+      "color": "blue",
+      "layer": 1,
+      "points": [[6, 19], [7, 18]]
+    },
+    {
+      "id": "truss-3",
+      "color": "blue",
+      "layer": 1,
+      "points": [[7, 18], [8, 19]]
+    },
+    {
+      "id": "truss-4",
+      "color": "blue",
+      "layer": 1,
+      "points": [[8, 19], [9, 18]]
+    },
+    {
+      "id": "truss-5",
+      "color": "blue",
+      "layer": 1,
+      "points": [[9, 18], [10, 19]]
+    },
+    {
+      "id": "truss-6",
+      "color": "blue",
+      "layer": 1,
+      "points": [[10, 19], [11, 18]]
+    },
+    {
+      "id": "truss-7",
+      "color": "blue",
+      "layer": 1,
+      "points": [[11, 18], [12, 19]]
+    },
+    {
+      "id": "truss-8",
+      "color": "blue",
+      "layer": 1,
+      "points": [[12, 19], [13, 18]]
+    },
+    {
+      "id": "truss-9",
+      "color": "blue",
+      "layer": 1,
+      "points": [[13, 18], [14, 19]]
+    },
+    {
+      "id": "truss-10",
+      "color": "blue",
+      "layer": 1,
+      "points": [[14, 19], [15, 18]]
+    },
+    {
+      "id": "hash-1",
+      "color": "blue",
+      "layer": 1,
+      "points": [[4, 1], [5, 2]]
+    },
+    {
+      "id": "hash-2",
+      "color": "blue",
+      "layer": 1,
+      "points": [[6, 1], [7, 2]]
+    },
+    {
+      "id": "hash-3",
+      "color": "blue",
+      "layer": 1,
+      "points": [[8, 1], [9, 2]]
+    },
+    {
+      "id": "hash-4",
+      "color": "blue",
+      "layer": 1,
+      "points": [[10, 1], [11, 2]]
+    },
+    {
+      "id": "hash-5",
+      "color": "blue",
+      "layer": 1,
+      "points": [[12, 1], [13, 2]]
+    },
+    {
+      "id": "hash-6",
+      "color": "blue",
+      "layer": 1,
+      "points": [[14, 1], [15, 2]]
+    },
+    {
+      "id": "green-north",
+      "color": "green",
+      "layer": 1,
+      "points": [[10, 12], [11, 13], [14, 13]]
+    },
+    {
+      "id": "green-east",
+      "color": "green",
+      "layer": 1,
+      "points": [[17, 10], [16, 9], [16, 5], [15, 4], [6, 4]]
+    },
+    {
+      "id": "red-middle",
+      "color": "red",
+      "layer": 1,
+      "points": [[9, 7], [12, 7], [13, 8], [13, 9], [14, 10]]
+    }
+  ],
+  "stoplights": [
+    {
+      "cell": [4, 16],
+      "signal": "stop"
+    },
+    {
+      "cell": [7, 16],
+      "signal": "left"
+    },
+    {
+      "cell": [10, 16],
+      "signal": "right"
+    },
+    {
+      "cell": [13, 16],
+      "signal": "stop"
+    },
+    {
+      "cell": [16, 16],
+      "signal": "left"
+    },
+    {
+      "cell": [4, 13],
+      "signal": "right"
+    },
+    {
+      "cell": [7, 13],
+      "signal": "straight"
+    },
+    {
+      "cell": [10, 13],
+      "signal": "left"
+    },
+    {
+      "cell": [13, 13],
+      "signal": "straight"
+    },
+    {
+      "cell": [16, 13],
+      "signal": "straight"
+    },
+    {
+      "cell": [4, 10],
+      "signal": "left"
+    },
+    {
+      "cell": [7, 10],
+      "signal": "straight"
+    },
+    {
+      "cell": [10, 10],
+      "signal": "right"
+    },
+    {
+      "cell": [13, 10],
+      "signal": "left"
+    },
+    {
+      "cell": [16, 10],
+      "signal": "right"
+    },
+    {
+      "cell": [4, 7],
+      "signal": "straight"
+    },
+    {
+      "cell": [7, 7],
+      "signal": "right"
+    },
+    {
+      "cell": [10, 7],
+      "signal": "straight"
+    },
+    {
+      "cell": [13, 7],
+      "signal": "stop"
+    },
+    {
+      "cell": [16, 7],
+      "signal": "left"
+    },
+    {
+      "cell": [4, 4],
+      "signal": "left"
+    },
+    {
+      "cell": [7, 4],
+      "signal": "right"
+    },
+    {
+      "cell": [10, 4],
+      "signal": "stop"
+    },
+    {
+      "cell": [13, 4],
+      "signal": "right"
+    },
+    {
+      "cell": [16, 4],
+      "signal": "straight"
+    }
+  ],
+  "keyPoints": [
+    {
+      "type": "start",
+      "index": 0,
+      "at": [3.5, 19],
+      "heading_deg": 90
+    },
+    {
+      "type": "checkpoint",
+      "index": 0,
+      "from": [17, 14],
+      "to": [17, 12],
+      "heading_deg": 270,
+      "oneWay": true
+    },
+    {
+      "type": "finish",
+      "index": 0,
+      "from": [4, 20],
+      "to": [4, 17],
+      "heading_deg": 90,
+      "oneWay": true
+    }
+  ],
+  "spawns": [
+    {
+      "car": 1,
+      "at": [3.5, 19],
+      "heading_deg": 90
+    },
+    {
+      "car": 2,
+      "at": [3.5, 18],
+      "heading_deg": 90
+    }
+  ],
+  "cameras": [
+    {
+      "name": "Overhead",
+      "at": [10, 10],
+      "height_cells": 26,
+      "yaw_deg": 0,
+      "pitch_deg": 90,
+      "fov_deg": 60
+    },
+    {
+      "name": "Start",
+      "at": [1.5, 18.5],
+      "height_cells": 1.5,
+      "yaw_deg": 90,
+      "pitch_deg": 20,
+      "fov_deg": 60
+    },
+    {
+      "name": "Bridge",
+      "at": [18.5, 18.5],
+      "height_cells": 2.0,
+      "yaw_deg": 270,
+      "pitch_deg": 25,
+      "fov_deg": 60
+    },
+    {
+      "name": "Gate",
+      "at": [19, 13],
+      "height_cells": 2.0,
+      "yaw_deg": 270,
+      "pitch_deg": 25,
+      "fov_deg": 60
+    },
+    {
+      "name": "Grid overhead",
+      "at": [10, 10],
+      "height_cells": 16,
+      "yaw_deg": 0,
+      "pitch_deg": 90,
+      "fov_deg": 60
+    },
+    {
+      "name": "Grid north-west",
+      "at": [3.5, 16.5],
+      "height_cells": 4.0,
+      "yaw_deg": 135,
+      "pitch_deg": 35,
+      "fov_deg": 60
+    },
+    {
+      "name": "Grid north-east",
+      "at": [16.5, 16.5],
+      "height_cells": 4.0,
+      "yaw_deg": 225,
+      "pitch_deg": 35,
+      "fov_deg": 60
+    },
+    {
+      "name": "Grid south-west",
+      "at": [3.5, 3.5],
+      "height_cells": 4.0,
+      "yaw_deg": 45,
+      "pitch_deg": 35,
+      "fov_deg": 60
+    },
+    {
+      "name": "Grid south-east",
+      "at": [16.5, 3.5],
+      "height_cells": 4.0,
+      "yaw_deg": 315,
+      "pitch_deg": 35,
+      "fov_deg": 60
+    },
+    {
+      "name": "Bottom lane",
+      "at": [18.5, 1.5],
+      "height_cells": 2.0,
+      "yaw_deg": 270,
+      "pitch_deg": 20,
+      "fov_deg": 60
+    },
+    {
+      "name": "Slalom",
+      "at": [1.5, 1.5],
+      "height_cells": 2.0,
+      "yaw_deg": 0,
+      "pitch_deg": 20,
+      "fov_deg": 60
+    }
+  ],
+  "autograder": {
+    "tasks": [
+      {
+        "keyPoint": "checkpoint",
+        "index": 0,
+        "points": 10
+      },
+      {
+        "keyPoint": "finish",
+        "index": 0,
+        "points": 15
+      }
+    ]
+  },
+  "racecar": {
+    "scene": "Assets/Scenes/GrandPrixFiles/MGP/MGP2026Fa.unity",
+    "autograderScene": "Assets/Scenes/GrandPrixFiles/MGP/MGP2026Fa_Autograder.unity",
+    "wallHeight_m": 1.7,
+    "wallThickness_m": 0.1,
+    "lineWidth_m": 0.04,
+    "lineThickness_m": 0.005,
+    "lineLayerStep_m": 0.0015,
+    "stoplightSize_m": 0.2,
+    "stoplightBottom_m": 0.24
+  }
+}

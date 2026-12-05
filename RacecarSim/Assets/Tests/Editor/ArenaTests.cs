@@ -18,7 +18,7 @@ public class ArenaTests
     /// <summary>
     /// Scenes that place the shared terrain unmodified, and so show the arena.
     /// </summary>
-    private const int sceneCount = 100;
+    private const int sceneCount = 102;
 
     private static GameObject Arena()
     {
