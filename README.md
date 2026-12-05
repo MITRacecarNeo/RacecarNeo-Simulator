@@ -17,6 +17,7 @@ You can learn more about RacecarSim and download the current version [here](http
     - [v2.8.0](#v280-update---mini-grand-prix-fall-2025-11222025)
     - [pre-v2.8.0](#pre-2870-updates)
 - [Getting Started](#getting-started)
+- [Releasing RacecarSim](#releasing-racecarsim)
 - [Repository Contents](#repository-contents)
     - [Racecar Modules](#racecar-modules)
 - [Python Interface](#python-interface)
@@ -318,6 +319,20 @@ Open Unity Hub and install the latest version of Unity in the "Installs" page. I
 If you installed [Microsoft Visual Studio](https://visualstudio.microsoft.com/) with Unity, you should see a file called `RacecarSim.sln` in `RacecarSim` directory. This is the Visual Studio Solution for the project. Open this in Visual Studio to edit the RacecarSim C# scripts.
 
 Inside of the Unity Editor, you can build RacecarSim from `File -> Build Settings`.
+
+## Releasing RacecarSim
+
+Release builds must embed the autograder key so their score codes can be graded. A build without the key shows "Score codes unavailable in this build".
+
+1. Put the autograder key (32 hex characters) in `RacecarSim/secrets/autograder-key.txt`. The `secrets` folder is gitignored: never commit or share the key.
+2. From the repository root, with no uncommitted changes, run (Git Bash on Windows, or a terminal on macOS/Linux):
+
+   ```bash
+   tools/build_release.sh --unity "/c/Program Files/Unity/Hub/Editor/6000.4.5f1/Editor/Unity.exe"
+   ```
+
+   `--unity` (or the `UNITY` environment variable) is the Unity 6000.4.5f1 editor; it can be left out when Unity is in the default Unity Hub folder. The editor needs the Mac and Linux Build Support modules. The script checks the key, runs a score-code self-check with it, builds the Windows, macOS and Linux players, and checks that `build.json` reports `keyEmbedded: true` and `treeClean: true`. It stops with a message if anything is missing.
+3. Publish the folder it prints (`RacecarSim/Builds/release/v<version>`).
 
 ## Repository Contents
 

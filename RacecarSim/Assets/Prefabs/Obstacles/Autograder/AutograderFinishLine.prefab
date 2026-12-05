@@ -11,7 +11,7 @@ GameObject:
   - component: {fileID: 3277918943537983785}
   - component: {fileID: 1833430876542563846}
   - component: {fileID: 5537827485497529039}
-  m_Layer: 0
+  m_Layer: 2
   m_Name: DestinationPoint
   m_TagString: Untagged
   m_Icon: {fileID: 0}

@@ -116,6 +116,7 @@
                         <ui:Label text="Course ID" class="rcn-body mn-row-label" />
                         <ui:TextField name="username" max-length="32" class="mn-text mn-row-text" />
                     </ui:VisualElement>
+                    <ui:Label text="Copy the Course ID shown on your lab's Autograder page" class="rcn-caption rcn-muted" style="white-space: normal;" />
                 </ui:ScrollView>
                 <ui:VisualElement class="mn-panel-actions">
                     <ui:Button name="settings-save" text="Save" class="rcn-button" />
