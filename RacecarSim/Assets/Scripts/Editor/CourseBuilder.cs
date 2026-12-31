@@ -331,7 +331,8 @@ public static class CourseBuilder
             if (autograder)
             {
                 // Resets only; the autograder tasks draw the lines
-                keyPoint = new GameObject($"{type} {index}");
+                // Ignore Raycast, as the key point prefabs: the LIDAR and depth rays hit triggers
+                keyPoint = new GameObject($"{type} {index}") { layer = LayerMask.NameToLayer("Ignore Raycast") };
                 keyPoint.AddComponent<BoxCollider>().isTrigger = true;
                 keyPoint.AddComponent<KeyPoint>();
             }

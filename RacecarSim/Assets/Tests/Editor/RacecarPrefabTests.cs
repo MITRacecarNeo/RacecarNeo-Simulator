@@ -42,6 +42,21 @@ public class RacecarPrefabTests
         }
     }
 
+    /// <summary>
+    /// Drive's stop constants follow from the car's mass, wheel radius, wheel inertia, and damping.
+    /// </summary>
+    [Test]
+    public void StopConstants_MatchTheWheelsAndMass()
+    {
+        Drive drive = this.prefab.GetComponent<Drive>();
+        WheelCollider wheel = drive.WheelColliders[0];
+        float mass = new SerializedObject(this.prefab.GetComponent<Rigidbody>()).FindProperty("m_Mass").floatValue;
+        float wheels = drive.WheelColliders.Length;
+        float moving = mass + wheels * wheel.mass / 2;
+        Assert.AreEqual(wheels * wheel.wheelDampingRate / (wheel.radius * wheel.radius * moving), Drive.StopDamping, 0.005f);
+        Assert.AreEqual(9.5f / (wheel.radius * moving) / 10, Drive.DefaultStopDeceleration, 0.005f, "drag brake torque 9.5");
+    }
+
     [Test]
     public void Rigidbody_HasThePhysicalCarsMassProperties()
     {

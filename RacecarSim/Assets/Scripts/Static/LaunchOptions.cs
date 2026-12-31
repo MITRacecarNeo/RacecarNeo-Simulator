@@ -37,6 +37,11 @@ public static class LaunchOptions
         public string Car;
 
         /// <summary>
+        /// Write a CSV of what the car sends and what is shown to the data folder.
+        /// </summary>
+        public bool LinkLog;
+
+        /// <summary>
         /// A captured world to open (its name in the library, or its folder).
         /// </summary>
         public string World;
@@ -109,6 +114,9 @@ public static class LaunchOptions
                     break;
                 case "-racecarsim-car":
                     options.Car = next;
+                    break;
+                case "-racecarsim-link-log":
+                    options.LinkLog = true;
                     break;
                 case "-racecarsim-world":
                     options.World = next;

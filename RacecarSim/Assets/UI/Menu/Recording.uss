@@ -1,0 +1,240 @@
+/* Recording viewer: the map left, plots, topics, and mission right, the time controls below. */
+
+.rv-title {
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rv-facts {
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+    margin-bottom: var(--rcn-space-4);
+}
+
+.rv-fact {
+    margin-right: var(--rcn-space-8);
+}
+
+.rv-main {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+.rv-map-card {
+    width: 40%;
+    max-width: 600px;
+    flex-shrink: 0;
+    margin-right: var(--rcn-space-8);
+}
+
+.rv-map {
+    width: 100%;
+    height: 600px;
+    flex-shrink: 1;
+    overflow: hidden;
+    background-color: var(--rcn-surface);
+}
+
+.rv-legend {
+    flex-direction: row;
+    align-items: center;
+    margin-top: var(--rcn-space-2);
+}
+
+.rv-ramp {
+    flex-direction: row;
+    margin: 0 var(--rcn-space-2);
+}
+
+.rv-ramp-step {
+    width: 28px;
+    height: 12px;
+}
+
+.rv-side {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+.rv-body {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin-top: var(--rcn-space-3);
+}
+
+.rv-plot {
+    margin-bottom: var(--rcn-space-4);
+}
+
+.rv-plot-head {
+    flex-direction: row;
+    align-items: center;
+    min-height: 34px;
+}
+
+.rv-plot-title {
+    margin-right: var(--rcn-space-2);
+}
+
+/* Lines that do not fit beside the title go below each other, each with its swatch and value */
+.rv-key {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+}
+
+.rv-key-line {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.rv-swatch {
+    flex-shrink: 0;
+    width: 18px;
+    height: 4px;
+    margin-left: var(--rcn-space-4);
+    margin-right: var(--rcn-space-1);
+}
+
+.rv-value {
+    min-width: 72px;
+    -unity-text-align: middle-right;
+}
+
+.rv-plot-area {
+    height: 110px;
+    margin: var(--rcn-space-3) 0;
+}
+
+.rv-axis {
+    position: absolute;
+    left: 0;
+    width: 68px;
+    translate: 0 -50%;
+    padding: 0;
+    -unity-text-align: middle-right;
+}
+
+.rv-cursor {
+    position: absolute;
+    left: -1px;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background-color: var(--rcn-text);
+}
+
+.rv-hover {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background-color: var(--rcn-text-muted);
+}
+
+.rv-strip {
+    height: 22px;
+}
+
+.rv-strip--states {
+    height: 34px;
+    margin-bottom: var(--rcn-space-4);
+}
+
+.rv-state {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--rcn-surface);
+    color: var(--rcn-text);
+    -unity-text-align: middle-center;
+}
+
+.rv-state--lost {
+    background-color: var(--rcn-accent);
+    color: var(--rcn-on-accent);
+}
+
+.rv-topic {
+    margin-bottom: var(--rcn-space-3);
+}
+
+.rv-topic-type {
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rv-topic-count {
+    width: 110px;
+    flex-shrink: 0;
+    -unity-text-align: middle-right;
+}
+
+.rv-event {
+    flex-direction: row;
+    align-items: center;
+    margin: 0;
+    padding: var(--rcn-space-1) var(--rcn-space-2);
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--rcn-text);
+    border-width: 2px;
+    border-color: rgba(0, 0, 0, 0);
+}
+
+.rv-event:hover {
+    border-color: var(--rcn-accent);
+}
+
+.rv-event:focus {
+    border-color: var(--rcn-focus);
+}
+
+.rv-event-time {
+    width: 100px;
+    -unity-text-align: middle-left;
+}
+
+.rv-event-text {
+    flex-grow: 1;
+    -unity-text-align: middle-left;
+}
+
+.rv-transport {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    margin-top: var(--rcn-space-4);
+}
+
+.rv-play {
+    width: 150px;
+    margin: 0;
+}
+
+.rv-clock {
+    width: 240px;
+    margin-left: var(--rcn-space-4);
+}
+
+.rv-time {
+    flex-grow: 1;
+    margin: 0 var(--rcn-space-4);
+}

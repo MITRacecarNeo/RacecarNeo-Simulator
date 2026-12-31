@@ -1,5 +1,6 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
     <ui:Style src="Menu.uss" />
+    <ui:Style src="Recording.uss" />
     <ui:VisualElement name="menu" class="mn-root">
         <ui:VisualElement name="home" class="mn-screen mn-home">
             <ui:VisualElement class="mn-home-column">
@@ -64,7 +65,18 @@
                             <ui:VisualElement name="world-specks" class="mn-segments" />
                         </ui:VisualElement>
                         <ui:VisualElement name="world-close" class="mn-row" />
-                        <ui:Button name="world-delete" text="Delete world" class="rcn-button rcn-button--secondary mn-world-delete" />
+                        <ui:VisualElement class="mn-row">
+                            <ui:Label text="Floor" class="rcn-body mn-row-label" />
+                            <ui:VisualElement class="mn-floor">
+                                <ui:Button name="world-floor-less" text="&lt;" class="mn-step mn-floor-step" />
+                                <ui:Label name="world-floor" class="rcn-body mn-floor-name" />
+                                <ui:Button name="world-floor-more" text="&gt;" class="mn-step mn-floor-step" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:VisualElement class="mn-world-actions">
+                            <ui:Button name="world-recording" text="View recording" class="rcn-button rcn-button--secondary mn-world-recording" />
+                            <ui:Button name="world-delete" text="Delete world" class="rcn-button rcn-button--secondary" />
+                        </ui:VisualElement>
                     </ui:VisualElement>
                     <ui:Button name="start" class="rcn-button mn-start">
                         <MenuIcon icon="Play" class="mn-icon" />
@@ -116,6 +128,7 @@
                         <ui:Label text="Course ID" class="rcn-body mn-row-label" />
                         <ui:TextField name="username" max-length="32" class="mn-text mn-row-text" />
                     </ui:VisualElement>
+                    <ui:Label text="Copy the Course ID shown on your lab's Autograder page" class="rcn-caption rcn-muted" style="white-space: normal;" />
                 </ui:ScrollView>
                 <ui:VisualElement class="mn-panel-actions">
                     <ui:Button name="settings-save" text="Save" class="rcn-button" />
@@ -178,6 +191,36 @@
             <ui:ScrollView name="controls-scroll" class="mn-controls">
                 <ui:VisualElement name="controls-columns" class="mn-controls-columns" />
             </ui:ScrollView>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="recording-screen" class="mn-screen mn-map">
+            <ui:VisualElement class="mn-map-top">
+                <ui:Button name="recording-back" class="mn-back">
+                    <MenuIcon icon="Back" class="mn-icon" />
+                </ui:Button>
+                <ui:Label name="rv-title" class="rcn-h2 rv-title" />
+            </ui:VisualElement>
+            <ui:VisualElement name="rv-facts" class="rv-facts" />
+            <ui:VisualElement class="rv-main">
+                <ui:VisualElement name="rv-map-card" class="rv-map-card">
+                    <CarMinimap name="rv-map" class="rv-map" />
+                    <ui:VisualElement name="rv-legend" class="rv-legend">
+                        <ui:Label text="Speed: 0" class="rcn-caption rcn-muted" />
+                        <ui:VisualElement name="rv-ramp" class="rv-ramp" />
+                        <ui:Label name="rv-fastest" class="rcn-caption rcn-muted" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement class="rv-side">
+                    <ui:VisualElement name="rv-tabs" class="mn-tabs" />
+                    <ui:ScrollView name="rv-body" class="rv-body" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="rv-transport">
+                <ui:Button name="rv-play" text="Play" class="rcn-button rv-play" />
+                <ui:Label name="rv-clock" class="rcn-label rcn-numeric rv-clock" />
+                <ui:Slider name="rv-time" class="mn-slider rv-time" />
+                <ui:VisualElement name="rv-rates" class="mn-segments" />
+            </ui:VisualElement>
         </ui:VisualElement>
 
         <ui:VisualElement name="dialog" class="mn-dialog-backdrop">

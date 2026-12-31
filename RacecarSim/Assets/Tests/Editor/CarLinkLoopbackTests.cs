@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using NUnit.Framework;
 
 /// <summary>
@@ -205,6 +206,122 @@ public class CarLinkLoopbackTests
     }
 
     [Test]
+    public void Http_StalledReplies_TimeOutAndFreeTheirConnections()
+    {
+        int stalls = 2;
+        this.server.Http = request =>
+        {
+            CarLinkLoopbackServer.Response response = CarLinkLoopbackServer.Response.Json("{\"mode\": \"off\", \"map\": null, \"job\": {\"running\": false}}");
+            if (Interlocked.Decrement(ref stalls) >= 0)
+            {
+                response.StallAfter = 10;
+            }
+            return response;
+        };
+        using (CarApiClient api = new CarApiClient("127.0.0.1", this.server.Port))
+        {
+            // As many as the connections a client may hold to one address
+            Stopwatch watch = Stopwatch.StartNew();
+            Task<ApiState>[] stalled = { api.GetStateAsync(), api.GetStateAsync() };
+            foreach (Task<ApiState> request in stalled)
+            {
+                Assert.AreEqual(CarApiFailure.Timeout, CarLinkLoopbackTests.Failure(() => CarLinkLoopbackTests.Finish(request, 10)).Failure);
+            }
+            Assert.Less(watch.Elapsed.TotalSeconds, CarApiClient.RequestTimeout + 2);
+
+            Task<ApiState> next = api.GetStateAsync();
+            CarLinkLoopbackTests.Finish(next, 3);
+            Assert.AreEqual("off", next.Result.Mode);
+        }
+    }
+
+    [Test]
+    public void Http_StalledDownload_TimesOutAndResumes()
+    {
+        byte[] file = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("P5 0123456789abcdef", 5000)));
+        string rangeSeen = null;
+        this.server.Http = request =>
+        {
+            CarLinkLoopbackServer.Response response = new CarLinkLoopbackServer.Response { Body = file };
+            if (!request.Headers.TryGetValue("Range", out rangeSeen))
+            {
+                response.StallAfter = 30000;
+                return response;
+            }
+            int start = int.Parse(rangeSeen.Substring("bytes=".Length).TrimEnd('-'));
+            response.Status = 206;
+            response.Reason = "Partial Content";
+            response.Body = file.Skip(start).ToArray();
+            response.Headers["Content-Range"] = $"bytes {start}-{file.Length - 1}/{file.Length}";
+            return response;
+        };
+        string target = Path.Combine(this.tempFolder, "room_1.pgm");
+        using (CarApiClient api = new CarApiClient("127.0.0.1", this.server.Port) { DownloadStall = 1 })
+        {
+            CarApiException stalled = CarLinkLoopbackTests.Failure(() => CarLinkLoopbackTests.Finish(api.DownloadFileAsync("room_1", "room_1.pgm", target), 5));
+            Assert.AreEqual(CarApiFailure.Timeout, stalled.Failure);
+            Assert.AreEqual(30000, new FileInfo(target + ".part").Length, "what arrived is kept");
+
+            CarLinkLoopbackTests.Finish(api.DownloadFileAsync("room_1", "room_1.pgm", target), 5);
+            Assert.AreEqual("bytes=30000-", rangeSeen);
+            CollectionAssert.AreEqual(file, File.ReadAllBytes(target));
+        }
+    }
+
+    private static void Finish(Task task, double seconds)
+    {
+        Assert.IsTrue(task.Wait(TimeSpan.FromSeconds(seconds)), $"no result within {seconds} s");
+    }
+
+    [Test]
+    public void Http_RecordingsStartStopAndList()
+    {
+        List<string> bodies = new List<string>();
+        bool isRecording = false;
+        this.server.Http = request =>
+        {
+            if (request.Path == "/api/v1/recording" && request.Method == "POST")
+            {
+                bodies.Add(request.Body);
+                bool isStart = CarLinkJson.Parse(request.Body)["action"].AsString() == "start";
+                if (isStart && isRecording)
+                {
+                    return CarLinkLoopbackServer.Response.Json("{\"ok\": false, \"reason\": \"recording\", \"message\": \"Recording by planner\"}", 409, "Conflict");
+                }
+                bool wasRecording = isRecording;
+                isRecording = isStart;
+                return CarLinkLoopbackServer.Response.Json(isStart || wasRecording ? "{\"ok\": true, \"name\": \"20261228_lap\"}" : "{\"ok\": true, \"name\": null}");
+            }
+            return request.Path == "/api/v1/recordings"
+                ? CarLinkLoopbackServer.Response.Json("{\"recordings\": [{\"name\": \"20261228_lap\", \"start\": \"2026-12-28T00:30:00-08:00\", \"duration_s\": 29.8,"
+                    + " \"size_bytes\": 41000000, \"kind\": \"mission\", \"map\": \"lab\", \"notes\": null, \"surface\": \"wood\","
+                    + " \"package\": {\"state\": \"building\", \"progress\": 0.4, \"size_bytes\": null, \"sha256\": null}}, {\"name\": \"old\"}]}")
+                : null;
+        };
+        using (CarApiClient api = new CarApiClient("127.0.0.1", this.server.Port))
+        {
+            Assert.AreEqual("20261228_lap", api.StartRecordingAsync("lap").Result);
+            CarLinkValue start = CarLinkJson.Parse(bodies[0]);
+            Assert.AreEqual("lap", start["name"].AsString());
+            Assert.AreEqual(CarApiClient.ClientName, start["client"].AsString());
+            CarApiException refused = CarLinkLoopbackTests.Failure(() => api.StartRecordingAsync().Wait());
+            Assert.AreEqual("recording", refused.Reason);
+            Assert.AreEqual(409, refused.StatusCode);
+            Assert.AreEqual("20261228_lap", api.StopRecordingAsync().Result);
+            Assert.IsNull(api.StopRecordingAsync().Result, "nothing was recording");
+
+            List<RecordingEntry> entries = api.GetRecordingsAsync().Result;
+            Assert.AreEqual(2, entries.Count);
+            Assert.AreEqual("mission", entries[0].Kind);
+            Assert.AreEqual(29.8, entries[0].Duration);
+            Assert.AreEqual("wood", entries[0].Surface);
+            Assert.AreEqual("building", entries[0].PackageState);
+            Assert.AreEqual(0.4, entries[0].PackageProgress);
+            Assert.IsNull(entries[1].PackageState);
+        }
+    }
+
+    [Test]
     public void Http_DownloadResumesAndChecksums()
     {
         byte[] file = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("P5 0123456789abcdef", 5000)));
@@ -229,6 +346,10 @@ public class CarLinkLoopbackTests
             {
                 rangeSeen = range;
                 int start = int.Parse(range.Substring("bytes=".Length).TrimEnd('-'));
+                if (start >= served.Length)
+                {
+                    return new CarLinkLoopbackServer.Response { Status = 416, Reason = "Range Not Satisfiable" };
+                }
                 response.Status = 206;
                 response.Reason = "Partial Content";
                 response.Body = served.Skip(start).ToArray();
@@ -247,6 +368,13 @@ public class CarLinkLoopbackTests
             CollectionAssert.AreEqual(file, File.ReadAllBytes(target));
             Assert.IsFalse(File.Exists(target + ".part"));
             Assert.AreEqual(1.0, progress.Last(), 1e-9);
+
+            string complete = Path.Combine(this.tempFolder, "complete.pgm");
+            File.WriteAllBytes(complete + ".part", file);
+            api.DownloadFileAsync("room_1", "room_1.pgm", complete).Wait();
+            Assert.AreEqual($"bytes={file.Length}-", rangeSeen);
+            CollectionAssert.AreEqual(file, File.ReadAllBytes(complete), "a complete partial file starts over");
+            Assert.IsFalse(File.Exists(complete + ".part"));
 
             corrupt = true;
             string second = Path.Combine(this.tempFolder, "second.pgm");

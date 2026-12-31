@@ -156,6 +156,22 @@ public class WorldLibraryTests
         CollectionAssert.AreEquivalent(new[] { "lab room", "lab room_2" }, this.library.List().Select(w => w.Name));
     }
 
+    [TestCase("name: room_1\nstart_pose:\n  x: -7.1426\n  y: -1.4447\n  yaw: 3.0638\nsession: true\n", -7.1426, -1.4447, 3.0638)]
+    [TestCase("start_pose:\r\n  x: 1.5\r\n  y: 2\r\n  yaw: -0.5\r\n", 1.5, 2, -0.5)]
+    [TestCase("start_pose: null\n", 0, 0, 0)]
+    [TestCase("name: room_1\n", 0, 0, 0)]
+    public void SaveFromCar_ReadsTheStartOfTheDrive(string meta, double x, double y, double yaw)
+    {
+        string download = Path.Combine(this.folder, "download");
+        Directory.CreateDirectory(download);
+        MapServerFile.Save(WorldLibraryTests.Grid(), Path.Combine(download, "room_1.yaml"), "room_1.pgm");
+        File.WriteAllText(Path.Combine(download, "meta.yaml"), meta);
+        CapturedWorld world = this.library.SaveFromCar("room_1", download, "room_1", null, null, null);
+        Assert.AreEqual(x, world.StartX, 1e-9);
+        Assert.AreEqual(y, world.StartY, 1e-9);
+        Assert.AreEqual(yaw, world.StartYaw, 1e-9);
+    }
+
     [Test]
     public void SaveFromCar_KeepsTheCarsFilesAndReloadsIdentical()
     {
@@ -163,16 +179,16 @@ public class WorldLibraryTests
         Directory.CreateDirectory(download);
         OccupancyGridMsg grid = WorldLibraryTests.Grid();
         MapServerFile.Save(grid, Path.Combine(download, "room_1.yaml"), "room_1.pgm");
-        File.WriteAllText(Path.Combine(download, "meta.yaml"), "name: room_1\nstart_pose: [0.5, -0.25, 1.5]\nsession: {record: session}\n");
-        File.WriteAllBytes(Path.Combine(download, "session.tar"), new byte[] { 1, 2, 3 });
+        File.WriteAllText(Path.Combine(download, "meta.yaml"), "name: room_1\nstart_pose: [0.5, -0.25, 1.5]\n");
+        File.WriteAllBytes(Path.Combine(download, "20261209_091027_room_1.zip"), new byte[] { 1, 2, 3 });
         File.WriteAllText(Path.Combine(download, SessionRecorder.FileName), SessionRecorder.Header + "\n");
         RacecarInfo info = RacecarInfo.Parse(CarLinkJson.Parse(
             "{\"link_interface\": \"1.0\", \"driver_version\": \"0.9.1\", \"hostname\": \"racecar-neo\", \"frames\": {\"laser_x_mm\": 238.3}}"));
 
-        CapturedWorld world = this.library.SaveFromCar("room_1", download, "room_1", null, info);
+        CapturedWorld world = this.library.SaveFromCar("room_1", download, "room_1", null, info, Path.Combine(download, "20261209_091027_room_1.zip"));
         Assert.AreEqual("room_1", world.Name);
         CollectionAssert.AreEquivalent(
-            new[] { "world.json", "map.pgm", "map.yaml", "car-meta.yaml", "car-session.tar", SessionRecorder.FileName },
+            new[] { "world.json", "map.pgm", "map.yaml", "car-meta.yaml", CapturedWorld.RecordingFile, SessionRecorder.FileName },
             Directory.GetFiles(world.Folder).Select(Path.GetFileName));
         CollectionAssert.AreEqual(File.ReadAllBytes(Path.Combine(download, "room_1.pgm")), File.ReadAllBytes(Path.Combine(world.Folder, "map.pgm")), "car's image kept");
 

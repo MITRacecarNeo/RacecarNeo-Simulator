@@ -36,6 +36,11 @@ public sealed class CarLinkLoopbackServer : IDisposable
         public Dictionary<string, string> Headers = new Dictionary<string, string>();
         public byte[] Body = new byte[0];
 
+        /// <summary>
+        /// Bytes of the body sent before the reply stops, its connection left open; null sends all.
+        /// </summary>
+        public int? StallAfter;
+
         public static Response Json(string json, int status = 200, string reason = "OK")
         {
             Response response = new Response { Status = status, Reason = reason, Body = Encoding.UTF8.GetBytes(json) };
@@ -91,6 +96,10 @@ public sealed class CarLinkLoopbackServer : IDisposable
         this.stopped = true;
         this.listener.Stop();
         this.DropClient();
+        while (this.stalled.TryTake(out TcpClient connection))
+        {
+            connection.Close();
+        }
     }
 
     private const string webSocketGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -98,6 +107,7 @@ public sealed class CarLinkLoopbackServer : IDisposable
     private readonly TcpListener listener;
     private readonly Task acceptLoop;
     private readonly object sendLock = new object();
+    private readonly ConcurrentBag<TcpClient> stalled = new ConcurrentBag<TcpClient>();
     private volatile TcpClient client;
     private volatile bool stopped;
 
@@ -154,8 +164,13 @@ public sealed class CarLinkLoopbackServer : IDisposable
             head.Append("Content-Length: ").Append(response.Body.Length).Append("\r\nConnection: close\r\n\r\n");
             byte[] headBytes = Encoding.ASCII.GetBytes(head.ToString());
             stream.Write(headBytes, 0, headBytes.Length);
-            stream.Write(response.Body, 0, response.Body.Length);
+            stream.Write(response.Body, 0, response.StallAfter ?? response.Body.Length);
             stream.Flush();
+            if (response.StallAfter.HasValue)
+            {
+                this.stalled.Add(connection);
+                return;
+            }
             connection.Close();
         }
         catch (Exception)

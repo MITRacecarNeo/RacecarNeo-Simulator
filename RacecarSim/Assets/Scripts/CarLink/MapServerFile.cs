@@ -52,6 +52,20 @@ public static class MapServerFile
         {
             throw new CarLinkFormatException($"'{image}' not found beside the YAML file");
         }
+        return MapServerFile.Read(yaml, File.ReadAllBytes(imagePath));
+    }
+
+    /// <summary>
+    /// Reads a map from its YAML text and its image's bytes.
+    /// </summary>
+    /// <exception cref="CarLinkFormatException">The YAML or image cannot be read as a map.</exception>
+    public static OccupancyGridMsg Read(string yamlText, byte[] pgm)
+    {
+        return MapServerFile.Read(MapServerFile.ParseYaml(yamlText), pgm);
+    }
+
+    private static OccupancyGridMsg Read(Dictionary<string, string> yaml, byte[] pgm)
+    {
         double[] origin = MapServerFile.ParseNumbers(MapServerFile.Required(yaml, "origin"));
         if (origin.Length != 3)
         {
@@ -74,7 +88,7 @@ public static class MapServerFile
             throw new CarLinkFormatException($"resolution {resolution} is not positive");
         }
 
-        (int width, int height, int[] pixels, int maxValue) = MapServerFile.ReadPgm(File.ReadAllBytes(imagePath));
+        (int width, int height, int[] pixels, int maxValue) = MapServerFile.ReadPgm(pgm);
         sbyte[] data = new sbyte[width * height];
         for (int row = 0; row < height; row++)
         {
@@ -168,6 +182,36 @@ public static class MapServerFile
             values[line.Substring(0, colon).Trim()] = value.Trim();
         }
         return values;
+    }
+
+    /// <summary>
+    /// The keys and values on the indented lines under a top-level key.
+    /// </summary>
+    public static Dictionary<string, string> ParseBlock(string text, string key)
+    {
+        StringBuilder block = new StringBuilder();
+        bool isInside = false;
+        foreach (string rawLine in text.Split('\n'))
+        {
+            string line = rawLine.TrimEnd('\r');
+            if (line.Length > 0 && !char.IsWhiteSpace(line[0]))
+            {
+                isInside = line.StartsWith(key + ":", StringComparison.Ordinal);
+            }
+            else if (isInside)
+            {
+                block.Append(line.TrimStart()).Append('\n');
+            }
+        }
+        return MapServerFile.ParseYaml(block.ToString());
+    }
+
+    /// <summary>
+    /// The numbers under some keys, in the order of the keys.
+    /// </summary>
+    public static double[] ParseNumbers(Dictionary<string, string> values, params string[] keys)
+    {
+        return Array.ConvertAll(keys, key => MapServerFile.ParseNumber(MapServerFile.Required(values, key)));
     }
 
     /// <summary>

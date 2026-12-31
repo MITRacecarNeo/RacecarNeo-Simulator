@@ -247,7 +247,7 @@ public class RacecarDriveTests
         byte[] depth = car.Camera.DepthImageRaw;
 
         int[] triangles = new int[3];
-        foreach (Settings.CarDetailLevel each in new[] { Settings.CarDetailLevel.Low, Settings.CarDetailLevel.High, Settings.CarDetailLevel.Medium })
+        foreach (Settings.CarDetailLevel each in new[] { Settings.CarDetailLevel.Low, Settings.CarDetailLevel.Medium, Settings.CarDetailLevel.High })
         {
             detail.Apply(each);
             car.SetIndex(car.Index);

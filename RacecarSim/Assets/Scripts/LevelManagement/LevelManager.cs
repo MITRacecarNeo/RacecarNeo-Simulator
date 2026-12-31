@@ -215,6 +215,14 @@ public class LevelManager : MonoBehaviour
                         SavedDataManager.Data.GetBestTimes(LevelManager.LevelInfo).OverallTime > LevelManager.instance.CurTime;
 
                     LevelManager.instance.simulationMode = SimulationMode.Finished;
+
+                    // Programs are no longer updated once the race is finished; without a stop, each car
+                    // keeps driving on its last command
+                    foreach (Racecar player in LevelManager.instance.players)
+                    {
+                        player.Drive.Stop();
+                    }
+
                     LevelManager.instance.screenManager.HandleWin(LevelManager.instance.CurTime, isNewBestTime);
                     LevelManager.instance.screenManager.UpdateTime(LevelManager.instance.CurTime, LevelManager.instance.keyPointDurations);
                     LevelManager.instance.screenManager.UpdateMode(LevelManager.instance.simulationMode);

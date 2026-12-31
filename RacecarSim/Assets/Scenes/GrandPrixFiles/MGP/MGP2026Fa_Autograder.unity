@@ -347,7 +347,7 @@ GameObject:
   - component: {fileID: 36980109}
   - component: {fileID: 36980111}
   - component: {fileID: 36980110}
-  m_Layer: 0
+  m_Layer: 2
   m_Name: finish 0
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1878,7 +1878,7 @@ GameObject:
   - component: {fileID: 217557138}
   - component: {fileID: 217557140}
   - component: {fileID: 217557139}
-  m_Layer: 0
+  m_Layer: 2
   m_Name: checkpoint 0
   m_TagString: Untagged
   m_Icon: {fileID: 0}

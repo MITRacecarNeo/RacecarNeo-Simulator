@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System.Linq;
+using UnityEngine;
 
 public static class Settings
 {
@@ -11,7 +12,7 @@ public static class Settings
     /// <summary>
     /// The default value of CarDetail.
     /// </summary>
-    public const CarDetailLevel DefaultCarDetail = CarDetailLevel.Medium;
+    public const CarDetailLevel DefaultCarDetail = CarDetailLevel.High;
 
     /// <summary>
     /// The default value of IsRealism. 
@@ -146,6 +147,17 @@ public static class Settings
         get
         {
             return Settings.depthDivideFactors[(int)Settings.DepthRes];
+        }
+    }
+
+    /// <summary>
+    /// The divide factor of the highest depth resolution, which gives the largest depth image.
+    /// </summary>
+    public static int SmallestDepthDivideFactor
+    {
+        get
+        {
+            return Settings.depthDivideFactors.Min();
         }
     }
 

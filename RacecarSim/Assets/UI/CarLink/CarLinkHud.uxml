@@ -50,5 +50,15 @@
             </ui:VisualElement>
         </ui:VisualElement>
         <CarMinimap name="cl-minimap" class="cl-minimap" />
+        <ui:VisualElement name="cl-recordings" class="rcn-overlay cl-panel cl-recordings">
+            <ui:Label text="RECORDINGS" class="rcn-eyebrow rcn-muted" />
+            <ui:Label name="cl-rec-status" class="rcn-body rcn-numeric cl-run" />
+            <ui:Label name="cl-rec-message" class="rcn-caption cl-run" />
+            <ui:VisualElement class="cl-map-actions cl-world-actions">
+                <ui:Button name="cl-rec-start" text="Record" class="rcn-button cl-rec-action" />
+                <ui:Button name="cl-rec-stop" text="Stop" class="rcn-button rcn-button--secondary cl-map-action cl-rec-action" />
+            </ui:VisualElement>
+            <ui:ScrollView name="cl-rec-list" class="cl-rec-list" />
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

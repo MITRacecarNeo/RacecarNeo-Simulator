@@ -249,6 +249,36 @@ public class CarLinkMessageTests
         Assert.AreEqual(1.3, state.PoseYaw, 1e-9);
         Assert.AreEqual("racecarsim", state.JobClient);
         Assert.AreEqual(2, state.LinkClients);
+        Assert.IsNull(state.JobId);
+        Assert.IsNull(state.Recording);
+    }
+
+    [Test]
+    public void ApiState_ReadsJobIdAndRecording()
+    {
+        const string text = "{{\"mode\": \"mapping\", \"map\": \"lab\", \"job\": {{\"id\": {0}, \"running\": false, \"result\": \"failed\", \"message\": \"why\"}}, \"recording\": {1}}}";
+        ApiState state = ApiState.Parse(CarLinkJson.Parse(string.Format(text, "\"a7\"",
+            "{\"name\": \"20261228_1_lab\", \"by\": \"racecarsim\", \"elapsed_s\": 12.5, \"size_bytes\": 5000000000, \"topics\": {\"/scan\": 90}}")));
+        Assert.AreEqual("a7", state.JobId);
+        Assert.AreEqual("why", state.JobMessage);
+        Assert.AreEqual("20261228_1_lab", state.Recording.Name);
+        Assert.AreEqual("racecarsim", state.Recording.By);
+        Assert.AreEqual(12.5, state.Recording.Elapsed);
+        Assert.AreEqual(5e9, state.Recording.SizeBytes);
+
+        ApiState calibration = ApiState.Parse(CarLinkJson.Parse(string.Format(text, "7",
+            "{\"name\": \"steer\", \"by\": \"calibration\", \"elapsed_s\": null, \"size_bytes\": null, \"topics\": null}")));
+        Assert.AreEqual("7", calibration.JobId);
+        Assert.IsNull(calibration.Recording.Elapsed);
+    }
+
+    [TestCase("1.0", false)]
+    [TestCase("1.1", true)]
+    [TestCase("1.2", true)]
+    [TestCase("2.1", false)]
+    public void Info_RecordingsFromInterfaceOnePointOne(string version, bool expected)
+    {
+        Assert.AreEqual(expected, RacecarInfo.Parse(CarLinkJson.Parse($"{{\"link_interface\": \"{version}\"}}")).HasRecordings);
     }
 
     [Test]
@@ -256,10 +286,12 @@ public class CarLinkMessageTests
     {
         System.Collections.Generic.List<MapEntry> maps = MapEntry.ParseList(CarLinkJson.Parse(
             "{\"maps\": [{\"name\": \"room_05\", \"saved\": true, \"autosave\": false, \"created\": \"2026-10-08\","
-            + " \"size_m\": [9.25, 7.65], \"resolution\": 0.05, \"driver_version\": \"0.9.1\", \"session\": true, \"rgbd\": false}]}"));
-        Assert.AreEqual(1, maps.Count);
+            + " \"size_m\": [9.25, 7.65], \"resolution\": 0.05, \"driver_version\": \"0.9.1\", \"session\": false, \"rgbd\": false, \"recording\": \"20261209_091027_room\"},"
+            + " {\"name\": \"room_06\", \"session\": false, \"recording\": null}]}"));
+        Assert.AreEqual(2, maps.Count);
         Assert.AreEqual("room_05", maps[0].Name);
         Assert.AreEqual(9.25, maps[0].Width);
-        Assert.IsTrue(maps[0].HasSession);
+        Assert.AreEqual("20261209_091027_room", maps[0].Recording);
+        Assert.IsNull(maps[1].Recording);
     }
 }

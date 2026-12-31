@@ -14,7 +14,8 @@ using UnityEngine.UIElements;
 /// </summary>
 /// <remarks>
 /// The followed car is kinematic: its drive and IMU modules are off, and it is posed from
-/// CarLinkSession.Tracker in FixedUpdate, on the ground under the pose. The Mapping section sends
+/// CarLinkSession.Tracker in FixedUpdate, on the ground under the pose. It is gray while the
+/// tracker doubts the pose, and the trail starts over when the car turns up elsewhere. The Mapping section sends
 /// start, save, and stop through CarLinkSession.MapRun. Esc or Disconnect closes the link and
 /// returns to the main menu.
 /// </remarks>
@@ -49,6 +50,11 @@ public class CarWorld : MonoBehaviour
     /// longer than Unity's maximum step.
     /// </summary>
     private const double timeDriftLimit = 0.1;
+
+    /// <summary>
+    /// Longest wait of a scan for the car's pose at its time (in seconds).
+    /// </summary>
+    private const double scanPoseWait = 0.2;
     #endregion
 
     #region Public Interface
@@ -138,12 +144,17 @@ public class CarWorld : MonoBehaviour
     private readonly List<Vector3> trailPoints = new List<Vector3>();
     private int shownMapVersion;
     private int shownScanVersion;
+    private RecordingsPanel recordings;
+    private int waitingScan;
+    private double waitingSince;
     private float nextHudUpdate;
     private float groundHeight;
     private bool isLeaving;
     private double linkTimeOffset = double.NaN;
     private CarPose shownPose;
     private bool hasShownPose;
+    private CarGray gray;
+    private int shownRelocations;
 
     private void Start()
     {
@@ -170,6 +181,8 @@ public class CarWorld : MonoBehaviour
         this.Car.Drive.enabled = false;
         this.Car.Physics.enabled = false;
         this.Car.IsCameraOffsetSmoothed = true;
+        this.gray = this.Car.gameObject.AddComponent<CarGray>();
+        this.shownRelocations = this.session.Tracker.Relocations;
 
         float ground = this.GroundHeight(Vector3.zero);
         this.Map = new GameObject("CarMap").AddComponent<CarWorldMap>();
@@ -217,6 +230,7 @@ public class CarWorld : MonoBehaviour
         this.saveWorldButton.clicked += this.SaveWorld;
         root.Q<Button>("cl-clear").clicked += this.ClearWorld;
         this.Minimap = root.Q<CarMinimap>("cl-minimap");
+        this.recordings = new RecordingsPanel(root.Q("cl-recordings"), this.OpenRecording);
         this.UpdateHud();
     }
 
@@ -257,17 +271,24 @@ public class CarWorld : MonoBehaviour
             this.Map.Show(this.session.Map);
             this.Minimap.SetMap(this.Map.IsTooLarge ? null : this.session.Map);
         }
-        if (this.session.ScanVersion != this.shownScanVersion && this.session.Scan != null)
+        if (this.session.ScanVersion != this.shownScanVersion && this.session.Scan != null && this.IsScanPlaceable())
         {
             this.shownScanVersion = this.session.ScanVersion;
             this.ShowScan(this.session.Scan, this.session.ScanTime);
         }
+        if (this.session.Tracker.Relocations != this.shownRelocations)
+        {
+            this.shownRelocations = this.session.Tracker.Relocations;
+            this.ClearTrail();
+        }
+        bool isUncertain = this.session.Tracker.Doubt != CarPoseDoubt.None;
+        this.gray.Set(isUncertain);
         if (this.hasShownPose)
         {
-            this.Minimap.SetCar(this.shownPose);
+            this.Minimap.SetCar(this.shownPose, isUncertain, !this.session.Tracker.IsLost);
         }
-        // The scroll wheel zooms the map, not the camera, while the pointer is over the map
-        if (this.Minimap.IsPointerOver)
+        // The scroll wheel zooms the map or moves the list, not the camera, while the pointer is over one
+        if (this.Minimap.IsPointerOver || this.recordings.IsPointerOver)
         {
             PlayerCameraViews.ScrollCaptures.Add(this);
         }
@@ -302,7 +323,10 @@ public class CarWorld : MonoBehaviour
         this.body.MoveRotation(rotation);
         this.shownPose = carPose;
         this.hasShownPose = true;
-        this.ExtendTrail(position);
+        if (!this.session.Tracker.IsLost && this.session.Tracker.Relocations == this.shownRelocations)
+        {
+            this.ExtendTrail(position);
+        }
     }
 
     private void OnDisable()
@@ -323,8 +347,7 @@ public class CarWorld : MonoBehaviour
         this.Map.Clear();
         this.ScanPoints.Show(new List<Vector3>());
         this.ScanMatchScore = float.NaN;
-        this.trailPoints.Clear();
-        this.trail.positionCount = 0;
+        this.ClearTrail();
         this.Minimap.ClearMap();
         this.shownMapVersion = this.session?.MapVersion ?? 0;
         this.UpdateHud();
@@ -368,7 +391,8 @@ public class CarWorld : MonoBehaviour
         }
 
         (Vector3 start, Quaternion rotation) = CarFrames.RootPose(world.StartX, world.StartY, world.StartYaw);
-        start.y = this.GroundHeight(start);
+        start.y = this.GroundHeight(start, out Collider ground);
+        CarWorld.ApplyTerrain(world, ground);
         this.Map = new GameObject("WorldMap").AddComponent<CarWorldMap>();
         this.Map.Initialize(this.wallMaterial, this.floorMaterial);
         this.Map.GroundHeight = start.y;
@@ -394,6 +418,24 @@ public class CarWorld : MonoBehaviour
     }
 
     /// <summary>
+    /// Gives the ground the world's floor; the default floor when it has none or its profile is gone.
+    /// </summary>
+    private static void ApplyTerrain(CapturedWorld world, Collider ground)
+    {
+        if (world.Terrain == null)
+        {
+            return;
+        }
+        TerrainProfile profile = TerrainLibrary.Default.Find(world.Terrain);
+        if (profile == null || ground == null)
+        {
+            Debug.LogWarning($"World {world.Name}: no floor \"{world.Terrain}\"; the default floor is used");
+            return;
+        }
+        profile.Apply(ground.gameObject.AddComponent<TerrainSurface>());
+    }
+
+    /// <summary>
     /// Pairs game time with link time (RosBridgeClient.Now) once, again only after they drift
     /// apart, so fixed steps map onto link time at even spacing.
     /// </summary>
@@ -404,6 +446,29 @@ public class CarWorld : MonoBehaviour
         {
             this.linkTimeOffset = offset;
         }
+    }
+
+    private void ClearTrail()
+    {
+        this.trailPoints.Clear();
+        this.trail.positionCount = 0;
+        this.Minimap.ClearPath();
+    }
+
+    /// <summary>
+    /// True once the car's pose at the newest scan is known. On a finished map the scan match is
+    /// logged, so it waits up to scanPoseWait for a pose newer than the scan.
+    /// </summary>
+    private bool IsScanPlaceable()
+    {
+        if (this.session.ScanVersion != this.waitingScan)
+        {
+            this.waitingScan = this.session.ScanVersion;
+            this.waitingSince = Time.unscaledTimeAsDouble;
+        }
+        CarPoseTracker tracker = this.session.Tracker;
+        return this.session.Autonomy?.Mode != "localization" || double.IsNaN(tracker.NewestMapTime)
+            || tracker.NewestMapTime >= this.session.ScanTime || Time.unscaledTimeAsDouble - this.waitingSince > CarWorld.scanPoseWait;
     }
 
     private void ExtendTrail(Vector3 position)
@@ -423,7 +488,8 @@ public class CarWorld : MonoBehaviour
     }
 
     /// <summary>
-    /// Draws a scan where the car was when it was taken and scores it against the sim lidar.
+    /// Draws a scan where the car was when it was taken and scores it against the sim lidar. While
+    /// the car's pose is not shown, the scan is scored there but not drawn.
     /// </summary>
     private void ShowScan(LaserScanMsg laserScan, double time)
     {
@@ -452,10 +518,18 @@ public class CarWorld : MonoBehaviour
             point.y = height;
             points.Add(point);
         }
+        if (this.session.Tracker.IsLost)
+        {
+            points.Clear();
+        }
         this.ScanPoints.Show(points);
 
         float[] simRanges = ScanMatch.Cast(laserScan, laser, height, CarWorld.wallMask);
         this.ScanMatchScore = ScanMatch.Score(laserScan, simRanges, out int _);
+        if (this.Map.Grid != null && this.Map.PendingCount == 0)
+        {
+            this.session.Log?.Scan(time, this.ScanMatchScore);
+        }
     }
 
     /// <summary>
@@ -463,9 +537,16 @@ public class CarWorld : MonoBehaviour
     /// </summary>
     private float GroundHeight(Vector3 position)
     {
+        return this.GroundHeight(position, out Collider _);
+    }
+
+    private float GroundHeight(Vector3 position, out Collider ground)
+    {
+        ground = null;
         if (Physics.Raycast(new Vector3(position.x, 1000, position.z), Vector3.down, out RaycastHit hit, 2000, CarWorld.groundMask, QueryTriggerInteraction.Ignore))
         {
             this.groundHeight = hit.point.y;
+            ground = hit.collider;
         }
         return this.groundHeight;
     }
@@ -479,8 +560,9 @@ public class CarWorld : MonoBehaviour
         CarLinkStatus link = this.session.Status;
         bool connected = link == CarLinkStatus.Connected || link == CarLinkStatus.Offline;
         this.status.text = CarWorld.StatusText(link);
-        this.dot.EnableInClassList("cl-dot--on", connected && !this.session.Tracker.IsStale);
-        this.dot.EnableInClassList("cl-dot--waiting", link == CarLinkStatus.Reconnecting || (connected && this.session.Tracker.IsStale));
+        bool isSure = !this.session.Tracker.IsStale && this.session.Tracker.Doubt == CarPoseDoubt.None;
+        this.dot.EnableInClassList("cl-dot--on", connected && isSure);
+        this.dot.EnableInClassList("cl-dot--waiting", link == CarLinkStatus.Reconnecting || (connected && !isSure));
         this.dot.EnableInClassList("cl-dot--off", link == CarLinkStatus.Failed);
 
         string host = this.session.Info?.Hostname;
@@ -493,10 +575,16 @@ public class CarWorld : MonoBehaviour
         this.world.text = CarWorld.WorldText(this.Map);
         this.scan.text = float.IsNaN(this.ScanMatchScore) ? "-" : (this.ScanMatchScore * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
         this.UpdateMapping();
+        this.recordings.Refresh(this.session.Recordings);
         this.latency.text = this.session.Clock.IsSynchronized
             ? (this.session.Clock.RoundTrip * 1000).ToString("0", CultureInfo.InvariantCulture) + " ms"
             : "-";
     }
+
+    /// <summary>
+    /// The map on screen, or null after the world was cleared; a map too large to show counts.
+    /// </summary>
+    private OccupancyGridMsg LiveMap { get { return this.Map.IsTooLarge ? this.session.Map : this.Map.Grid; } }
 
     private void MapCommand(System.Action<CarMapRun> command)
     {
@@ -511,12 +599,13 @@ public class CarWorld : MonoBehaviour
     private void UpdateMapping()
     {
         CarMapRun mapRun = this.session.MapRun;
-        this.run.text = CarWorld.RunText(mapRun);
+        this.run.text = this.session.FailureMessage ?? CarWorld.RunText(mapRun);
         this.startButton.SetEnabled(mapRun != null && mapRun.CanStart);
         this.saveButton.SetEnabled(mapRun != null && mapRun.CanSave);
         this.stopButton.SetEnabled(mapRun != null && mapRun.CanStop);
         this.mapName.SetEnabled(mapRun != null && mapRun.CanStart);
-        this.saveWorldButton.SetEnabled(this.worldSave == null && (mapRun?.DownloadedMap != null || this.session.Map != null));
+        this.saveWorldButton.SetEnabled(this.worldSave == null && mapRun?.Step != CarMapRunStep.Starting
+            && (mapRun?.DownloadedMap != null || this.LiveMap != null));
         if (this.worldSave != null && this.worldSave.IsCompleted)
         {
             if (this.worldSave.Status == TaskStatus.RanToCompletion)
@@ -548,12 +637,13 @@ public class CarWorld : MonoBehaviour
         string downloaded = mapRun?.DownloadedMap;
         string carMap = downloaded ?? this.session.Autonomy?.Map;
         string folder = downloaded != null ? mapRun.MapFolder(downloaded) : null;
+        string recording = mapRun?.DownloadedRecording;
         string name = carMap ?? CarMapRun.DefaultName(System.DateTime.Now);
-        OccupancyGridMsg liveMap = this.session.Map;
+        OccupancyGridMsg liveMap = this.LiveMap;
         RacecarInfo info = this.session.Info;
         WorldLibrary library = this.Library ?? WorldLibrary.Default;
         this.worldSaved.text = "Saving world";
-        this.worldSave = Task.Run(() => library.SaveFromCar(name, folder, carMap, liveMap, info));
+        this.worldSave = Task.Run(() => library.SaveFromCar(name, folder, carMap, liveMap, info, recording));
         this.UpdateMapping();
     }
 
@@ -572,6 +662,10 @@ public class CarWorld : MonoBehaviour
         {
             return "-";
         }
+        if (mapRun.IsLinkOff)
+        {
+            return CarMapRun.LinkOff;
+        }
         if (mapRun.State == null)
         {
             return mapRun.IsReachable ? "-" : "Waiting for the car";
@@ -585,6 +679,12 @@ public class CarWorld : MonoBehaviour
             case CarMapRunStep.Stopping:
                 return "Stopping";
             case CarMapRunStep.Downloading:
+                if (mapRun.IsRecordingPending && mapRun.DownloadProgress <= 0)
+                {
+                    return mapRun.PackageProgress is float built
+                        ? $"Preparing on the car {(built * 100).ToString("0", CultureInfo.InvariantCulture)}%"
+                        : "Waiting for the car's recording";
+                }
                 return mapRun.IsRetrying ? "Download interrupted; retrying" : $"Downloading {(mapRun.DownloadProgress * 100).ToString("0", CultureInfo.InvariantCulture)}%";
         }
         if (mapRun.Message != null)
@@ -601,7 +701,7 @@ public class CarWorld : MonoBehaviour
         }
         if (mapRun.IsMapping)
         {
-            return $"Mapping {mapRun.State.Map}, started on the car";
+            return $"Mapping {mapRun.State.Map}, started on the car" + (mapRun.DownloadedMap == mapRun.State.Map ? ", saved" : string.Empty);
         }
         if (mapRun.State.JobRunning)
         {
@@ -672,7 +772,11 @@ public class CarWorld : MonoBehaviour
     {
         if (tracker.IsStale)
         {
-            return "No updates";
+            return double.IsNaN(tracker.Age) ? "No updates" : $"{tracker.Age.ToString("0.0", CultureInfo.InvariantCulture)} s old";
+        }
+        if (tracker.Doubt != CarPoseDoubt.None)
+        {
+            return "Position uncertain";
         }
         switch (tracker.Source)
         {
@@ -682,6 +786,18 @@ public class CarWorld : MonoBehaviour
                 return "Odometry";
             default:
                 return "Waiting";
+        }
+    }
+
+    /// <summary>
+    /// Leaves the car and opens a downloaded recording in the menu, as Open package does.
+    /// </summary>
+    private void OpenRecording(string path)
+    {
+        if (!this.isLeaving && !SceneFlow.IsTransitioning)
+        {
+            MenuController.OpenPackageOnStart(path);
+            this.Leave();
         }
     }
 

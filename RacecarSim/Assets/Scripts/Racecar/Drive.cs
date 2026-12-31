@@ -39,6 +39,17 @@ public class Drive : RacecarModule
     public const float FullCommandSpeed = 40;
 
     /// <summary>
+    /// The part of the car's deceleration at Speed 0 that does not depend on speed (in m/s^2), on
+    /// the default floor: what dragBrakeTorque gives at the car's mass and wheel radius.
+    /// </summary>
+    public const float DefaultStopDeceleration = 1.083f;
+
+    /// <summary>
+    /// The rest of the deceleration at Speed 0, per speed (in 1/s): the wheel damping.
+    /// </summary>
+    public const float StopDamping = 0.999f;
+
+    /// <summary>
     /// Feedforward: total motor torque over all wheels per unit/s of target speed, which holds a
     /// steady speed against the wheel damping on flat ground.
     /// </summary>
@@ -209,6 +220,19 @@ public class Drive : RacecarModule
     private readonly CarResponse response = new CarResponse();
 
     /// <summary>
+    /// The friction curves of each wheel on the default floor, in WheelColliders order.
+    /// </summary>
+    private readonly WheelFrictionCurve[] forwardFriction = new WheelFrictionCurve[4];
+    private readonly WheelFrictionCurve[] sidewaysFriction = new WheelFrictionCurve[4];
+
+    /// <summary>
+    /// The ground each wheel last touched and its surface (null for the default floor), in
+    /// WheelColliders order. A lifted wheel keeps both.
+    /// </summary>
+    private readonly Collider[] wheelGrounds = new Collider[4];
+    private readonly TerrainSurface[] wheelSurfaces = new TerrainSurface[4];
+
+    /// <summary>
     /// True once the battery-empty warning has been shown.
     /// </summary>
     private bool wasCutoffShown;
@@ -268,6 +292,11 @@ public class Drive : RacecarModule
         foreach (WheelCollider wheel in this.WheelColliders)
         {
             wheel.ConfigureVehicleSubsteps(1, Drive.vehicalSubsteps, Drive.vehicalSubsteps);
+        }
+        for (int i = 0; i < this.WheelColliders.Length; i++)
+        {
+            this.forwardFriction[i] = this.WheelColliders[i].forwardFriction;
+            this.sidewaysFriction[i] = this.WheelColliders[i].sidewaysFriction;
         }
 
         this.wheelbase = this.transform.InverseTransformPoint(this.WheelColliders[(int)WheelPosition.FrontLeft].transform.position).z
@@ -331,10 +360,12 @@ public class Drive : RacecarModule
             }
         }
 
-        // Four-wheel drive: equal torque on every wheel
-        foreach (WheelCollider wheel in this.WheelColliders)
+        // Four-wheel drive: equal torque on every wheel. The ground under a wheel scales its brake
+        for (int i = 0; i < this.WheelColliders.Length; i++)
         {
-            wheel.brakeTorque = brakeTorque;
+            WheelCollider wheel = this.WheelColliders[i];
+            this.UpdateSurface(i);
+            wheel.brakeTorque = brakeTorque * Drive.StopScale(this.wheelSurfaces[i], forwardSpeed);
             wheel.motorTorque = torque / this.WheelColliders.Length;
         }
 
@@ -393,5 +424,48 @@ public class Drive : RacecarModule
             this.SteeringKnuckles[i].localPosition = this.knuckleRestPositions[i] + Vector3.up * travel;
             this.SteeringKnuckles[i].localRotation = Quaternion.Euler(0, this.WheelColliders[i].steerAngle, 0);
         }
+    }
+
+    /// <summary>
+    /// How much harder than on the default floor the car brakes at Speed 0.
+    /// </summary>
+    /// <param name="surface">The surface under the wheel, or null for the default floor.</param>
+    /// <param name="forwardSpeed">The car's speed, negative rolling backward.</param>
+    private static float StopScale(TerrainSurface surface, float forwardSpeed)
+    {
+        if (surface == null)
+        {
+            return 1;
+        }
+        return (forwardSpeed < 0 ? surface.ReverseStopDeceleration : surface.ForwardStopDeceleration) / Drive.DefaultStopDeceleration;
+    }
+
+    /// <summary>
+    /// Finds the surface under a wheel and gives the wheel its grip, when the wheel is on other
+    /// ground than before.
+    /// </summary>
+    private void UpdateSurface(int index)
+    {
+        WheelCollider wheel = this.WheelColliders[index];
+        if (!wheel.GetGroundHit(out WheelHit hit) || hit.collider == this.wheelGrounds[index])
+        {
+            return;
+        }
+        this.wheelGrounds[index] = hit.collider;
+        hit.collider.TryGetComponent(out TerrainSurface surface);
+        if (surface == this.wheelSurfaces[index])
+        {
+            return;
+        }
+        this.wheelSurfaces[index] = surface;
+        WheelFrictionCurve forward = this.forwardFriction[index];
+        WheelFrictionCurve sideways = this.sidewaysFriction[index];
+        if (surface != null)
+        {
+            forward.stiffness *= surface.ForwardGrip;
+            sideways.stiffness *= surface.SidewaysGrip;
+        }
+        wheel.forwardFriction = forward;
+        wheel.sidewaysFriction = sideways;
     }
 }

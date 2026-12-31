@@ -295,7 +295,7 @@
 }
 
 .mn-world-options .mn-row {
-    min-height: 44px;
+    min-height: 52px;
 }
 
 .mn-world-options .mn-row-label {
@@ -314,9 +314,37 @@
     padding: var(--rcn-space-1) var(--rcn-space-2);
 }
 
-.mn-world-delete {
-    align-self: flex-start;
+.mn-floor {
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.mn-world-options .mn-floor-step {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+}
+
+.mn-floor-name {
+    flex-shrink: 1;
+    min-width: 120px;
+    margin: 0 var(--rcn-space-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    -unity-text-align: middle-center;
+}
+
+.mn-world-actions {
+    flex-direction: row;
     margin-top: var(--rcn-space-2);
+}
+
+.mn-world-recording {
+    margin-right: var(--rcn-space-4);
 }
 
 .mn-card-import {

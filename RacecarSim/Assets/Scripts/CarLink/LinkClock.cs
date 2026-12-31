@@ -7,7 +7,8 @@ using System.Collections.Generic;
 /// </summary>
 /// <remarks>
 /// Keeps the latest samples; the estimate is the median offset of the faster half, since a slow
-/// round trip says least about when the car read its clock.
+/// round trip says least about when the car read its clock. A reply that no delay explains means
+/// the car's clock changed, and the estimate starts over.
 /// </remarks>
 public class LinkClock
 {
@@ -21,6 +22,12 @@ public class LinkClock
     /// Samples needed before the estimate is used.
     /// </summary>
     public const int MinSamples = 3;
+
+    /// <summary>
+    /// Difference from the estimate beyond both round trips (in seconds) that means the car's clock
+    /// changed.
+    /// </summary>
+    public const double ChangeLimit = 0.1;
     #endregion
 
     #region Public Interface
@@ -54,7 +61,13 @@ public class LinkClock
         {
             return;
         }
-        this.samples.Add((carTime - (sentAt + receivedAt) / 2, roundTrip));
+        double offset = carTime - (sentAt + receivedAt) / 2;
+        // The car read its clock within the round trip, so half of it bounds the error
+        if (this.IsSynchronized && Math.Abs(offset - this.Offset) > (roundTrip + this.slowestUsed) / 2 + LinkClock.ChangeLimit)
+        {
+            this.samples.Clear();
+        }
+        this.samples.Add((offset, roundTrip));
         if (this.samples.Count > LinkClock.Capacity)
         {
             this.samples.RemoveAt(0);
@@ -71,6 +84,7 @@ public class LinkClock
         offsets.Sort();
         this.Offset = keep % 2 == 1 ? offsets[keep / 2] : (offsets[keep / 2 - 1] + offsets[keep / 2]) / 2;
         this.RoundTrip = sorted[0].roundTrip;
+        this.slowestUsed = sorted[keep - 1].roundTrip;
     }
 
     /// <summary>
@@ -101,4 +115,9 @@ public class LinkClock
     #endregion
 
     private readonly List<(double offset, double roundTrip)> samples = new List<(double offset, double roundTrip)>();
+
+    /// <summary>
+    /// Slowest round trip the estimate uses; half of it bounds the estimate's error.
+    /// </summary>
+    private double slowestUsed;
 }

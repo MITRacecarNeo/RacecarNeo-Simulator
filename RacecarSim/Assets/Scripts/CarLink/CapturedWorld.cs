@@ -1,12 +1,13 @@
 using System.Collections.Generic;
+using System.IO;
 
 /// <summary>
-/// A world captured from a car's map (or imported from a map_server map): the contents of a
+/// A world captured from a car's map or data package (or imported from a map_server map): the contents of a
 /// world folder's world.json.
 /// </summary>
 /// <remarks>
 /// Folder files: world.json, map.pgm and map.yaml (map_server format), and from a car
-/// optionally trajectory.csv, car-session.tar, and car-meta.yaml.
+/// optionally trajectory.csv, car-recording.zip, and car-meta.yaml.
 /// </remarks>
 public sealed class CapturedWorld
 {
@@ -15,6 +16,16 @@ public sealed class CapturedWorld
     public const string FileName = "world.json";
     public const string MapYaml = "map.yaml";
     public const string MapImage = "map.pgm";
+
+    /// <summary>
+    /// The data package recorded with the map, when kept with the world.
+    /// </summary>
+    public const string RecordingFile = "car-recording.zip";
+
+    /// <summary>
+    /// The car's own description of the map.
+    /// </summary>
+    public const string MetaFile = "car-meta.yaml";
 
     /// <summary>
     /// Wall height built from occupied cells by default (in meters).
@@ -51,7 +62,7 @@ public sealed class CapturedWorld
     public string Created;
 
     /// <summary>
-    /// "car" or "import".
+    /// "car", "import", or "package".
     /// </summary>
     public string SourceKind;
 
@@ -102,9 +113,34 @@ public sealed class CapturedWorld
     public CarLinkValue CarInfo = CarLinkValue.Null;
 
     /// <summary>
+    /// The manifest of the data package the world was built from, or Null.
+    /// </summary>
+    public CarLinkValue Package = CarLinkValue.Null;
+
+    /// <summary>
+    /// Path of the data package the world was built from, or null.
+    /// </summary>
+    public string PackagePath;
+
+    /// <summary>
+    /// Name of the terrain profile the world's floor uses, or null for the default floor.
+    /// </summary>
+    public string Terrain;
+
+    /// <summary>
     /// The world's folder, set when listed or saved; not written.
     /// </summary>
     public string Folder;
+
+    /// <summary>
+    /// The world's data package: the one it was built from, else the one kept in its folder; null
+    /// when it never had one. The file may be gone.
+    /// </summary>
+    public string RecordingPath()
+    {
+        string kept = this.Folder != null ? Path.Combine(this.Folder, CapturedWorld.RecordingFile) : null;
+        return this.PackagePath ?? (File.Exists(kept) ? kept : null);
+    }
 
     public CarLinkValue ToValue()
     {
@@ -146,6 +182,9 @@ public sealed class CapturedWorld
             { "start_pose", CarLinkValue.FromDoubles(new[] { this.StartX, this.StartY, this.StartYaw }) },
             { "tiers", CarLinkValue.FromList(tiers) },
             { "car_info", this.CarInfo },
+            { "package", this.Package },
+            { "package_path", CapturedWorld.Text(this.PackagePath) },
+            { "terrain", CapturedWorld.Text(this.Terrain) },
         });
     }
 
@@ -201,6 +240,9 @@ public sealed class CapturedWorld
             world.Tiers.Add("base");
         }
         world.CarInfo = value["car_info"];
+        world.Package = value["package"];
+        world.PackagePath = CarLinkFields.OptionalString(value, "package_path");
+        world.Terrain = CarLinkFields.OptionalString(value, "terrain");
         return world;
     }
     #endregion

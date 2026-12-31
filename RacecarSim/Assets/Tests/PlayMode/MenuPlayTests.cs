@@ -86,7 +86,7 @@ public class MenuPlayTests
     }
 
     /// <summary>
-    /// Mapped Worlds in map select: the tab with only the import card in an empty library; a map
+    /// Mapped Worlds in map select: the tab with only the cards that add worlds in an empty library; a map
     /// imported through the dialog becomes a selected world with its settings; a setting saves to
     /// world.json; Delete world removes it.
     /// </summary>
@@ -120,11 +120,12 @@ public class MenuPlayTests
             Assert.IsNotNull(tab, "Mapped Worlds tab with no worlds");
             MenuPlayTests.Submit(tab);
             yield return null;
-            Assert.AreEqual(1, root.Q("cards").Query<Button>(className: "mn-card").ToList().Count, "only the import card");
+            Assert.AreEqual(2, root.Q("cards").Query<Button>(className: "mn-card").ToList().Count, "only the cards that add worlds");
             Assert.IsFalse(root.Q<Button>("start").enabledSelf, "nothing to start");
 
-            MenuPlayTests.Submit(root.Q("cards").Query<Button>(className: "mn-card").First());
+            MenuPlayTests.Submit(root.Q("cards").Query<Button>(className: "mn-card").AtIndex(1));
             yield return null;
+            Assert.GreaterOrEqual(root.Q<TextField>("dialog-input").maxLength, 260, "room for a full path");
             root.Q<TextField>("dialog-input").value = "\"" + System.IO.Path.Combine(maps, "shop.yaml") + "\"";
             MenuPlayTests.Submit(root.Q<Button>("dialog-ok"));
             yield return null;
@@ -142,16 +143,225 @@ public class MenuPlayTests
             Assert.AreEqual(CapturedWorld.UnknownClosed, changed.Unknown);
             Assert.IsTrue(root.Q("world-walls").Query<Button>().AtIndex(0).ClassListContains("mn-segment--selected"));
 
+            // The floor steps through the default one and every measured one
+            string floor = TerrainLibrary.Default.Save(new TerrainProfile { Name = "menu test floor", RecordingName = "Menu_MappedWorldsImportSettingsDelete", ForwardStop = 0.9, ReverseStop = 0.6 }).Name;
+            int floors = TerrainLibrary.Default.List().Count;
+            MenuPlayTests.Submit(root.Q("world-walls").Query<Button>().AtIndex(0));
+            Assert.AreEqual("Default", root.Q<Label>("world-floor").text);
+            for (int i = 0; i < floors && root.Q<Label>("world-floor").text != floor; i++)
+            {
+                MenuPlayTests.Submit(root.Q<Button>("world-floor-more"));
+            }
+            Assert.AreEqual(floor, root.Q<Label>("world-floor").text);
+            Assert.AreEqual(floor, WorldLibrary.Read(imported.Folder).Terrain);
+            yield return null;
+            yield return MenuPlayTests.Capture(document, "ui-preview-world-floor.png");
+            for (int i = 0; i < floors && root.Q<Label>("world-floor").text != "Default"; i++)
+            {
+                MenuPlayTests.Submit(root.Q<Button>("world-floor-less"));
+            }
+            Assert.IsNull(WorldLibrary.Read(imported.Folder).Terrain);
+
             MenuPlayTests.Submit(root.Q<Button>("world-delete"));
             yield return null;
             MenuPlayTests.Submit(root.Q<Button>("dialog-ok"));
             yield return null;
             CollectionAssert.IsEmpty(library.List(), "deleted");
-            Assert.AreEqual(1, root.Q("cards").Query<Button>(className: "mn-card").ToList().Count, "back to the import card");
+            Assert.AreEqual(2, root.Q("cards").Query<Button>(className: "mn-card").ToList().Count, "back to the cards that add worlds");
         }
         finally
         {
             System.IO.Directory.Delete(maps, true);
+            foreach (CapturedWorld left in library.List())
+            {
+                library.Delete(left);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Open package: a bad path says why; a package becomes a selected world with its start pose.
+    /// </summary>
+    [UnityTest]
+    public IEnumerator Menu_OpenPackage()
+    {
+        WorldLibrary library = WorldLibrary.Default;
+        StringAssert.StartsWith(System.IO.Path.GetFullPath(LaunchOptions.Current.DataDirectory), System.IO.Path.GetFullPath(library.Root));
+        foreach (CapturedWorld existing in library.List())
+        {
+            library.Delete(existing);
+        }
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "racecarsim-package-" + System.Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(folder);
+        try
+        {
+            string bag = System.IO.Path.Combine(folder, "drive");
+            System.IO.Directory.CreateDirectory(bag);
+            string fixtures = System.IO.Path.Combine(Application.dataPath, "Tests", "Editor", "CarDataFixtures");
+            System.IO.File.Copy(System.IO.Path.Combine(fixtures, "recording_lz4.mcap"), System.IO.Path.Combine(bag, "drive_0.mcap"));
+            System.IO.File.Copy(System.IO.Path.Combine(fixtures, "manifest_no_map.json"), System.IO.Path.Combine(folder, PackageManifest.FileName));
+
+            SceneManager.LoadScene(LevelCollection.MainMenuBuildIndex, LoadSceneMode.Single);
+            yield return PlayModeLevels.WaitFor(() => Object.FindAnyObjectByType<MenuController>() != null, "the main menu");
+            yield return null;
+            yield return null;
+            UIDocument document = Object.FindAnyObjectByType<MenuController>().GetComponent<UIDocument>();
+            VisualElement root = document.rootVisualElement;
+            MenuPlayTests.Submit(root.Q<Button>("play"));
+            yield return null;
+            MenuPlayTests.Submit(root.Q("tabs").Query<Button>().Where(each => each.text == WorldLevels.CollectionDisplayName).First());
+            yield return null;
+            yield return MenuPlayTests.Capture(document, "ui-preview-mapped-worlds-empty.png");
+
+            MenuPlayTests.Submit(root.Q("cards").Query<Button>(className: "mn-card").First());
+            yield return null;
+            root.Q<TextField>("dialog-input").value = System.IO.Path.Combine(folder, "missing.zip");
+            MenuPlayTests.Submit(root.Q<Button>("dialog-ok"));
+            yield return PlayModeLevels.WaitFor(() => root.Q<Label>("dialog-title").text == "Package not opened", "the failure");
+            StringAssert.Contains("missing.zip", root.Q<Label>("dialog-text").text);
+            MenuPlayTests.Submit(root.Q<Button>("dialog-ok"));
+            yield return null;
+            CollectionAssert.IsEmpty(library.List(), "nothing left behind");
+
+            string empty = System.IO.Path.Combine(folder, "empty");
+            System.IO.Directory.CreateDirectory(empty);
+            MenuPlayTests.Submit(root.Q("cards").Query<Button>(className: "mn-card").First());
+            yield return null;
+            root.Q<TextField>("dialog-input").value = empty;
+            MenuPlayTests.Submit(root.Q<Button>("dialog-ok"));
+            yield return PlayModeLevels.WaitFor(() => root.Q<Label>("dialog-title").text == "Package not opened", "the failure");
+            Assert.AreEqual("This is not a RACECAR data package (no manifest.json)", root.Q<Label>("dialog-text").text);
+            MenuPlayTests.Submit(root.Q<Button>("dialog-ok"));
+            yield return null;
+
+            MenuPlayTests.Submit(root.Q("cards").Query<Button>(className: "mn-card").First());
+            yield return null;
+            root.Q<TextField>("dialog-input").value = "\"" + folder + "\"";
+            yield return MenuPlayTests.Capture(document, "ui-preview-open-package.png");
+            MenuPlayTests.Submit(root.Q<Button>("dialog-ok"));
+            yield return PlayModeLevels.WaitFor(() => root.Q<Label>("detail-title").text == "drive", "the world");
+            Assert.IsFalse(root.Q("dialog").ClassListContains("mn-dialog-backdrop--open"), "progress closed");
+            CapturedWorld world = library.List().Single();
+            Assert.AreEqual("package", world.SourceKind);
+            Assert.AreEqual(12, world.Width);
+            Assert.AreEqual(DisplayStyle.Flex, root.Q("world-options").resolvedStyle.display);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, true);
+            foreach (CapturedWorld left in library.List())
+            {
+                library.Delete(left);
+            }
+        }
+    }
+
+    /// <summary>
+    /// View recording on a world opened from a package: every tab fills, a picked time moves the car
+    /// and the plots, playing runs to the end and pauses, and Back returns to the world.
+    /// RACECARSIM_TEST_PACKAGE names another package to run on.
+    /// </summary>
+    [UnityTest]
+    public IEnumerator Menu_ViewRecording()
+    {
+        WorldLibrary library = WorldLibrary.Default;
+        StringAssert.StartsWith(System.IO.Path.GetFullPath(LaunchOptions.Current.DataDirectory), System.IO.Path.GetFullPath(library.Root));
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "racecarsim-package-" + System.Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "drive"));
+        try
+        {
+            string fixtures = System.IO.Path.Combine(Application.dataPath, "Tests", "Editor", "CarDataFixtures");
+            System.IO.File.Copy(System.IO.Path.Combine(fixtures, "recording_lz4.mcap"), System.IO.Path.Combine(folder, "drive", "drive_0.mcap"));
+            System.IO.File.Copy(System.IO.Path.Combine(fixtures, "manifest_no_map.json"), System.IO.Path.Combine(folder, PackageManifest.FileName));
+            System.IO.File.WriteAllText(
+                System.IO.Path.Combine(folder, "drive", ReviewMission.FileName),
+                "{\"t\": 1796823512.1, \"event\": \"recording\", \"waypoint\": 1, \"mission\": {\"waypoints\": [{\"x\": 0.1, \"y\": 0.0}]}}\n"
+                    + "{\"t\": 1796823512.5, \"event\": \"reached\", \"waypoint\": 1}\n");
+            string path = System.Environment.GetEnvironmentVariable("RACECARSIM_TEST_PACKAGE") ?? folder;
+            CapturedWorld world;
+            using (CarDataPackage package = CarDataPackage.Open(path))
+            {
+                world = library.SaveFromPackage(package);
+            }
+
+            SceneManager.LoadScene(LevelCollection.MainMenuBuildIndex, LoadSceneMode.Single);
+            yield return PlayModeLevels.WaitFor(() => Object.FindAnyObjectByType<MenuController>() != null, "the main menu");
+            yield return null;
+            yield return null;
+            UIDocument document = Object.FindAnyObjectByType<MenuController>().GetComponent<UIDocument>();
+            VisualElement root = document.rootVisualElement;
+            MenuPlayTests.Submit(root.Q<Button>("play"));
+            yield return null;
+            MenuPlayTests.Submit(root.Q("tabs").Query<Button>().Where(each => each.text == WorldLevels.CollectionDisplayName).First());
+            yield return null;
+            Assert.AreEqual(world.Name, root.Q<Label>("detail-title").text);
+            Assert.IsTrue(root.Q<Button>("world-recording").enabledSelf, "the package is still there");
+            yield return MenuPlayTests.Capture(document, "ui-preview-world-recording.png");
+            MenuPlayTests.Submit(root.Q<Button>("world-recording"));
+            VisualElement screen = root.Q("recording-screen");
+            yield return PlayModeLevels.WaitFor(() => screen.ClassListContains("mn-screen--open"), "the viewer");
+            yield return null;
+            yield return null;
+
+            Slider time = screen.Q<Slider>("rv-time");
+            Label clock = screen.Q<Label>("rv-clock");
+            Assert.Greater(screen.Query<TimePlot>().ToList().Count, 4);
+            time.value = time.highValue * 0.75f;
+            yield return null;
+            StringAssert.StartsWith(RecordingReview.FormatTime(time.value), clock.text);
+            Assert.AreNotEqual("-", screen.Query<TimePlot>().First().Q<Label>(className: "rv-value").text, "speed at the picked time");
+            yield return MenuPlayTests.Capture(document, "ui-preview-recording-plots.png");
+            screen.Q<ScrollView>("rv-body").scrollOffset = new Vector2(0, 700);
+            yield return null;
+            yield return MenuPlayTests.Capture(document, "ui-preview-recording-plots-2.png");
+
+            Button[] tabs = screen.Q("rv-tabs").Query<Button>().ToList().ToArray();
+            CollectionAssert.AreEqual(new[] { "Plots", "Topics", "Mission" }, tabs.Select(tab => tab.text));
+            MenuPlayTests.Submit(tabs[1]);
+            yield return null;
+            Assert.Greater(screen.Query(className: "rv-topic").ToList().Count, 5);
+            yield return MenuPlayTests.Capture(document, "ui-preview-recording-topics.png");
+            MenuPlayTests.Submit(tabs[2]);
+            yield return null;
+            Button reached = screen.Query<Button>(className: "rv-event").Last();
+            MenuPlayTests.Submit(reached);
+            yield return null;
+            StringAssert.StartsWith(reached.Q<Label>(className: "rv-event-time").text, clock.text, "the event's time");
+            yield return MenuPlayTests.Capture(document, "ui-preview-recording-mission.png");
+            foreach ((int width, int height, string name) in new[] { (1440, 1080, "4x3"), (2520, 1080, "21x9") })
+            {
+                MenuPlayTests.Submit(tabs[0]);
+                yield return MenuPlayTests.Capture(document, $"ui-preview-recording-{name}.png", width, height, () =>
+                {
+                    foreach (string part in new[] { "rv-map-card", "rv-body", "rv-rates" })
+                    {
+                        Assert.LessOrEqual(screen.Q(part).worldBound.xMax, root.worldBound.xMax, $"{part} fits the width at {name}");
+                        Assert.LessOrEqual(screen.Q(part).worldBound.yMax, root.worldBound.yMax, $"{part} fits the height at {name}");
+                    }
+                    float right = screen.Q<ScrollView>("rv-body").contentViewport.worldBound.xMax;
+                    foreach (VisualElement line in screen.Query(className: "rv-key-line").ToList())
+                    {
+                        Assert.LessOrEqual(line.worldBound.xMax, right + 1, $"every line's value shows at {name}");
+                    }
+                });
+            }
+
+            time.value = Mathf.Max(0, time.highValue - 0.3f);
+            Button play = screen.Q<Button>("rv-play");
+            MenuPlayTests.Submit(play);
+            yield return null;
+            Assert.AreEqual("Pause", play.text);
+            yield return PlayModeLevels.WaitFor(() => play.text == "Play", "the end");
+            Assert.AreEqual(time.highValue, time.value, 1e-3f);
+
+            MenuPlayTests.Submit(root.Q<Button>("recording-back"));
+            yield return null;
+            Assert.IsTrue(root.Q("map-select").ClassListContains("mn-screen--open"), "back in map select");
+            Assert.AreEqual(world.Name, root.Q<Label>("detail-title").text, "the world still selected");
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, true);
             foreach (CapturedWorld left in library.List())
             {
                 library.Delete(left);

@@ -133,3 +133,40 @@
 .cl-map-action {
     margin-left: var(--rcn-space-2);
 }
+
+/* Under the minimap: its 300 px and one gap */
+.cl-recordings {
+    position: absolute;
+    top: 354px;
+    right: var(--rcn-space-6);
+    width: 440px;
+}
+
+.cl-rec-list {
+    margin-top: var(--rcn-space-3);
+    max-height: 340px;
+}
+
+.cl-rec-row {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: var(--rcn-space-2);
+}
+
+.cl-rec-text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    overflow: hidden;
+}
+
+.cl-rec-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cl-rec-action {
+    font-size: var(--rcn-text-sm);
+    padding: var(--rcn-space-1) var(--rcn-space-3);
+}

@@ -84,6 +84,8 @@ public class CarLinkWorldTests
         Assert.AreEqual("127.0.0.1:19090", LaunchOptions.Parse(new[] { "RacecarSim", "-racecarsim-car", "127.0.0.1:19090" }).Car);
         Assert.IsNull(LaunchOptions.Parse(new[] { "RacecarSim" }).Car);
         Assert.IsNull(LaunchOptions.Parse(new[] { "RacecarSim", "-racecarsim-car" }).Car);
+        Assert.IsTrue(LaunchOptions.Parse(new[] { "RacecarSim", "-racecarsim-link-log" }).LinkLog);
+        Assert.IsFalse(LaunchOptions.Parse(new[] { "RacecarSim" }).LinkLog);
     }
 
     [Test]
@@ -121,17 +123,488 @@ public class CarLinkWorldTests
     [Test]
     public void Tracker_FallsBackAndGoesStale()
     {
+        // The odometry frame is turned 90 degrees and shifted against the map frame
         CarPoseTracker tracker = new CarPoseTracker { IsMapAvailable = true };
+        tracker.AddOdometry(1.0, 7, 8, Math.PI / 2);
         tracker.AddMapPose(1.0, 1, 2, 0);
-        tracker.AddOdometry(1.4, 7, 8, 0);
-        Assert.IsTrue(tracker.TrySample(1.6, out CarPose pose));
+        Assert.IsTrue(tracker.TrySample(1.0, out CarPose pose));
+        Assert.AreEqual(CarPoseSource.Map, tracker.Source);
+        tracker.AddOdometry(1.4, 7, 8.5, Math.PI / 2);
+        tracker.AddOdometry(1.6, 7, 8.5, Math.PI / 2);
+        tracker.AddOdometry(1.9, 7, 8.5, Math.PI / 2);
+        Assert.IsTrue(tracker.TrySample(1.9, out pose));
         Assert.AreEqual(CarPoseSource.Odometry, tracker.Source, "map older than 0.5 s");
-        Assert.AreEqual(7, pose.X);
+        Assert.AreEqual(CarPoseDoubt.NoMapPose, tracker.Doubt);
+        Assert.AreEqual(1.5, pose.X, 1e-9, "moved on from the map pose");
+        Assert.AreEqual(2, pose.Y, 1e-9);
+        Assert.AreEqual(0, pose.Yaw, 1e-9);
         Assert.IsFalse(tracker.IsStale);
 
         Assert.IsTrue(tracker.TrySample(3.0, out pose), "holds the last pose");
         Assert.IsTrue(tracker.IsStale);
-        Assert.AreEqual(7, pose.X);
+        Assert.AreEqual(1.5, pose.X, 1e-9);
+    }
+
+    /// <summary>
+    /// A localized car driving along map x at 1 m/s, with an odometry frame turned 90 degrees and
+    /// shifted by (20, 30): map (x, y) is odometry (20 - y, 30 + x). Poses at 20 Hz.
+    /// </summary>
+    private sealed class Drive
+    {
+        public readonly CarPoseTracker Tracker = new CarPoseTracker { IsMapAvailable = true };
+        public readonly List<PoseRejection> Rejections = new List<PoseRejection>();
+        public double Time;
+        public double X;
+        public double Speed = 1;
+
+        /// <summary>
+        /// Error of the car's own map pose along x, and distance the odometry slipped.
+        /// </summary>
+        public double MapError;
+        public double Slip;
+        public CarPose Shown;
+
+        public Drive()
+        {
+            this.Tracker.OnRejected = this.Rejections.Add;
+        }
+
+        public void Run(double seconds, Action<Drive> check = null)
+        {
+            for (int i = 0; i < Math.Round(seconds * 20); i++)
+            {
+                this.Time += 0.05;
+                this.X += this.Speed * 0.05;
+                this.Tracker.AddOdometry(this.Time, 20, 30 + this.X + this.Slip, Math.PI / 2);
+                this.Tracker.AddMapPose(this.Time, this.X + this.MapError, 0, 0);
+                Assert.IsTrue(this.Tracker.TrySample(this.Time, out this.Shown));
+                check?.Invoke(this);
+            }
+        }
+
+        /// <summary>
+        /// One status a second, as the car sends it.
+        /// </summary>
+        public void Fit(double fit, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                this.Run(1);
+                this.Tracker.SetScanFit(fit, this.Time);
+            }
+        }
+    }
+
+    [Test]
+    public void Tracker_NotLocalized_MovesOnFromTheMapPose()
+    {
+        Drive drive = new Drive();
+        drive.Run(3);
+        drive.Tracker.SetLocalized(false, drive.Time);
+        drive.Run(2, d =>
+        {
+            Assert.AreEqual(d.X, d.Shown.X, 0.2, "near the car, not at the odometry origin");
+            Assert.AreEqual(0, d.Shown.Y, 1e-6);
+        });
+        Assert.AreEqual(CarPoseDoubt.NotLocalized, drive.Tracker.Doubt);
+        Assert.AreEqual(CarPoseSource.Odometry, drive.Tracker.Source);
+
+        drive.Tracker.SetLocalized(true, drive.Time);
+        drive.Run(0.05);
+        Assert.AreEqual(CarPoseDoubt.None, drive.Tracker.Doubt);
+        Assert.AreEqual(CarPoseSource.Map, drive.Tracker.Source);
+        Assert.AreEqual(0, drive.Tracker.Relocations, "returned where it was");
+    }
+
+    [Test]
+    public void Tracker_NotLocalized_GoesBackBeforeTheErrorBegan()
+    {
+        // The pose goes wrong by 0.25 m (within one step's limit) 1 s before the car notices
+        Drive drive = new Drive { Speed = 0 };
+        drive.Run(4);
+        drive.MapError = 0.25;
+        drive.Run(1);
+        Assert.AreEqual(0.25, drive.Shown.X, 1e-6);
+        drive.Tracker.SetLocalized(false, drive.Time);
+        drive.Run(1);
+        Assert.AreEqual(0, drive.Shown.X, 1e-6, "the pose from before the error");
+    }
+
+    [Test]
+    public void Tracker_Jump_IsNotShownUntilConfirmed()
+    {
+        Drive drive = new Drive { Speed = 0 };
+        drive.Run(2);
+        drive.MapError = 3;
+        drive.Run(0.9, d => Assert.AreEqual(0, d.Shown.X, 1e-6, "jump not shown"));
+        Assert.AreEqual(CarPoseDoubt.Jump, drive.Tracker.Doubt);
+        Assert.Greater(drive.Rejections.Count, 0);
+        Assert.AreEqual(3, drive.Rejections[0].Distance, 1e-6);
+        Assert.Less(drive.Rejections[0].DistanceLimit, 3);
+        Assert.AreEqual(0.05, drive.Rejections[0].Elapsed, 1e-6);
+        drive.Run(0.3);
+        Assert.AreEqual(CarPoseDoubt.None, drive.Tracker.Doubt, "the poses agreed for 1 s");
+        Assert.AreEqual(3, drive.Shown.X, 1e-6);
+        Assert.AreEqual(1, drive.Tracker.Relocations);
+    }
+
+    [Test]
+    public void Tracker_Outlier_ReturnsAtOnce()
+    {
+        Drive drive = new Drive();
+        drive.Run(2);
+        drive.MapError = -2;
+        drive.Run(0.05);
+        Assert.AreEqual(CarPoseDoubt.Jump, drive.Tracker.Doubt);
+        drive.MapError = 0;
+        drive.Run(0.05);
+        Assert.AreEqual(CarPoseDoubt.None, drive.Tracker.Doubt);
+        drive.Run(1, d => Assert.AreEqual(d.X, d.Shown.X, 0.2));
+        Assert.AreEqual(0, drive.Tracker.Relocations);
+    }
+
+    [Test]
+    public void Tracker_WanderingPose_IsNotConfirmed()
+    {
+        Drive drive = new Drive { Speed = 0 };
+        drive.Run(2);
+        for (int i = 0; i < 30; i++)
+        {
+            drive.MapError = i % 2 == 0 ? 3 : 5;
+            drive.Run(0.1, d => Assert.AreEqual(0, d.Shown.X, 1e-6));
+        }
+        Assert.AreEqual(CarPoseDoubt.Jump, drive.Tracker.Doubt);
+    }
+
+    [Test]
+    public void Tracker_FastestDriving_IsNotAJump()
+    {
+        Drive drive = new Drive { Speed = CarPoseTracker.DefaultMaxSpeed };
+        drive.Run(3, d => Assert.AreEqual(CarPoseDoubt.None, d.Tracker.Doubt));
+        Assert.AreEqual(0, drive.Rejections.Count);
+    }
+
+    [Test]
+    public void Tracker_BackAfterAHold_FollowsTheOdometry()
+    {
+        // Held at the last good pose, then localized again after 1.5 m more driving
+        Drive drive = new Drive { Speed = 0.2 };
+        drive.Run(3);
+        drive.Tracker.SetScanFit(0.4, drive.Time);
+        drive.Tracker.SetLocalized(false, drive.Time);
+        drive.Run(0.1);
+        Assert.AreEqual(CarPoseSource.Held, drive.Tracker.Source);
+        drive.Speed = 1;
+        drive.Run(1.5);
+        drive.Tracker.SetLocalized(true, drive.Time);
+        drive.Run(0.05);
+        Assert.AreEqual(CarPoseDoubt.None, drive.Tracker.Doubt);
+        Assert.AreEqual(0, drive.Rejections.Count);
+        Assert.AreEqual(drive.X, drive.Shown.X, 0.1);
+    }
+
+    [Test]
+    public void Tracker_FasterThanTheReportedTopSpeed_IsNotAJump()
+    {
+        // The map alone, without odometry to explain the way
+        CarPoseTracker tracker = new CarPoseTracker { IsMapAvailable = true, MaxSpeed = 1 };
+        tracker.ReportSpeed(-1.8);
+        tracker.ReportSpeed(0.5);
+        tracker.ReportSpeed(double.NaN);
+        Assert.AreEqual(1.8, tracker.MaxSpeed);
+        tracker.AddMapPose(0, 0, 0, 0);
+        tracker.AddMapPose(1, 1.8, 0, 0);
+        Assert.AreEqual(CarPoseDoubt.None, tracker.Doubt);
+        tracker.ReportSpeed(50);
+        Assert.AreEqual(CarPoseTracker.DefaultMaxSpeed, tracker.MaxSpeed, "a slipping wheel");
+    }
+
+    [Test]
+    public void Tracker_LowScanFit_GraysAfterTwoReports()
+    {
+        Drive drive = new Drive();
+        drive.Fit(0.55, 1);
+        drive.Fit(0.4, 1);
+        Assert.AreEqual(CarPoseDoubt.None, drive.Tracker.Doubt, "one low report can be a bump");
+        drive.Fit(0.55, 1);
+        drive.Fit(0.4, 1);
+        Assert.AreEqual(CarPoseDoubt.None, drive.Tracker.Doubt, "not in a row");
+        drive.Fit(0.45, 1);
+        Assert.AreEqual(CarPoseDoubt.ScanMismatch, drive.Tracker.Doubt);
+        Assert.IsFalse(drive.Tracker.IsLost);
+        Assert.AreEqual(CarPoseSource.Map, drive.Tracker.Source, "still shown at the car's pose");
+        drive.Fit(0.6, 1);
+        Assert.AreEqual(CarPoseDoubt.ScanMismatch, drive.Tracker.Doubt, "not good again yet");
+        drive.Fit(0.7, 1);
+        Assert.AreEqual(CarPoseDoubt.None, drive.Tracker.Doubt);
+    }
+
+    [Test]
+    public void Tracker_Slip_HoldsWhereTheScanFitLast()
+    {
+        // The wheels spin 0.8 m further over 1 s: odometry and the car's map pose slide on, the
+        // fit drops, then the car reports it is not localized
+        Drive drive = new Drive { Speed = 0 };
+        drive.Fit(0.8, 3);
+        for (int i = 0; i < 20; i++)
+        {
+            drive.Slip += 0.04;
+            drive.MapError = drive.Slip;
+            drive.Run(0.05);
+        }
+        drive.Tracker.SetScanFit(0.4, drive.Time);
+        Assert.AreEqual(0.8, drive.Shown.X, 0.1, "a slide is not a jump");
+        drive.Tracker.SetScanFit(0.4, drive.Time);
+        drive.Tracker.SetLocalized(false, drive.Time);
+        drive.Slip += 1;
+        drive.Run(1);
+        Assert.AreEqual(CarPoseSource.Held, drive.Tracker.Source);
+        Assert.IsFalse(drive.Tracker.IsStale);
+        Assert.AreEqual(0, drive.Shown.X, 0.12, "slipped odometry not followed");
+        drive.MapError = 0;
+        drive.Tracker.SetLocalized(true, drive.Time);
+        drive.Run(0.05);
+        Assert.IsFalse(drive.Tracker.IsLost);
+        Assert.AreEqual(0, drive.Shown.X, 1e-6);
+    }
+
+    [Test]
+    public void Tracker_SlipWhileDriving_DoesNotStepBack()
+    {
+        // 0.3 m of slip in a drive at 1 m/s; not localized 2 s later
+        Drive drive = new Drive();
+        drive.Fit(0.8, 2);
+        drive.Slip = 0.3;
+        drive.MapError = 0.3;
+        drive.Fit(0.4, 2);
+        double before = drive.Shown.X;
+        drive.Tracker.SetLocalized(false, drive.Time);
+        drive.Run(0.05);
+        Assert.AreEqual(before, drive.Shown.X, 0.35, "no step back over the way driven since");
+        drive.Run(2, d => Assert.AreEqual(d.X, d.Shown.X, 0.45, "off by the slip at most"));
+        Assert.AreEqual(CarPoseSource.Odometry, drive.Tracker.Source);
+    }
+
+    [Test]
+    public void Tracker_LateMessages_ShowTheNewestPoseGray()
+    {
+        // 1 m/s at 20 Hz; for 3 s the messages arrive 2 s late, then catch up
+        CarPoseTracker tracker = new CarPoseTracker { IsMapAvailable = true, MaxSpeed = 1 };
+        List<PoseRejection> rejections = new List<PoseRejection>();
+        tracker.OnRejected = rejections.Add;
+        int sent = 0;
+        int changes = 0;
+        CarPoseDoubt doubt = CarPoseDoubt.None;
+        for (double now = 1; now < 10; now += 0.02)
+        {
+            double lag = now > 3 && now < 6 ? 2 : 0.03;
+            while (sent * 0.05 <= now - lag)
+            {
+                tracker.AddMapPose(sent * 0.05, sent * 0.05, 0, 0, now);
+                tracker.AddOdometry(sent * 0.05, 20, 30 + sent * 0.05, Math.PI / 2, now);
+                sent++;
+            }
+            Assert.IsTrue(tracker.TrySample(now, out CarPose pose));
+            if (tracker.Doubt == CarPoseDoubt.None)
+            {
+                Assert.AreEqual(now, pose.X, CarPoseTracker.StaleAfter + CarPoseTracker.MaxDelay, "not gray, so near the car");
+            }
+            changes += tracker.Doubt != doubt ? 1 : 0;
+            doubt = tracker.Doubt;
+            if (now > 3.6 && now < 5.9)
+            {
+                Assert.AreEqual(CarPoseDoubt.Late, tracker.Doubt);
+                Assert.Greater(tracker.Age, 0.5);
+                StringAssert.EndsWith(" s old", CarWorld.PoseText(tracker));
+            }
+        }
+        Assert.AreEqual(CarPoseDoubt.None, doubt);
+        Assert.AreEqual(2, changes, "gray once, normal once");
+        Assert.AreEqual(0, rejections.Count);
+        Assert.AreEqual(0, tracker.Relocations);
+    }
+
+    /// <summary>
+    /// A recorded drive whose messages arrived up to 4.4 s late, twice with a normal look 1.4 m
+    /// from the car and once with a drive taken for a jump.
+    /// </summary>
+    [TestCase("late_drive.csv")]
+    [TestCase("late_drive_end.csv")]
+    public void Tracker_RecordedDriveWithLateMessages(string file)
+    {
+        string path = System.IO.Path.Combine(UnityEngine.Application.dataPath, "Tests", "Editor", "CarLinkFixtures", file);
+        List<string[]> rows = new List<string[]>();
+        foreach (string line in System.IO.File.ReadAllLines(path))
+        {
+            rows.Add(line.Split(','));
+        }
+        rows.RemoveAt(0);
+        double Number(string text)
+        {
+            return double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        List<(double time, CarPose pose)> truth = new List<(double time, CarPose pose)>();
+        foreach (string[] row in rows)
+        {
+            if (row[0] == "map")
+            {
+                truth.Add((Number(row[2]), new CarPose(Number(row[3]), Number(row[4]), Number(row[5]))));
+            }
+        }
+
+        CarPoseTracker tracker = new CarPoseTracker { IsMapAvailable = true, MaxSpeed = 1 };
+        List<PoseRejection> rejections = new List<PoseRejection>();
+        tracker.OnRejected = rejections.Add;
+        System.Text.StringBuilder report = new System.Text.StringBuilder();
+        int next = 0;
+        double largestSure = 0;
+        double largestStep = 0;
+        double since = 0;
+        double worst = 0;
+        CarPoseDoubt doubt = CarPoseDoubt.None;
+        CarPose? previous = null;
+        double last = Number(rows[rows.Count - 1][1]);
+        for (double now = Number(rows[0][1]); now <= last; now += 1.0 / 60)
+        {
+            for (; next < rows.Count && Number(rows[next][1]) <= now; next++)
+            {
+                string[] row = rows[next];
+                double arrival = Number(row[1]);
+                switch (row[0])
+                {
+                    case "map":
+                        tracker.AddMapPose(Math.Min(Number(row[2]), arrival), Number(row[3]), Number(row[4]), Number(row[5]), arrival);
+                        break;
+                    case "odometry":
+                        tracker.ReportSpeed(Number(row[6]));
+                        tracker.AddOdometry(Math.Min(Number(row[2]), arrival), Number(row[3]), Number(row[4]), Number(row[5]), arrival);
+                        break;
+                    default:
+                        tracker.SetScanFit(Number(row[6]), arrival);
+                        tracker.SetLocalized(row[2] == "1", arrival);
+                        break;
+                }
+            }
+            if (!tracker.TrySample(now, out CarPose pose))
+            {
+                continue;
+            }
+            double error = CarPoseTracker.Interpolate(truth, now).DistanceTo(pose);
+            if (tracker.Doubt != doubt)
+            {
+                report.AppendLine($"{since:0.00} to {now:0.00} {doubt}, at most {worst:0.00} m from the car");
+                doubt = tracker.Doubt;
+                since = now;
+                worst = 0;
+            }
+            worst = Math.Max(worst, error);
+            largestSure = doubt == CarPoseDoubt.None ? Math.Max(largestSure, error) : largestSure;
+            double step = previous.HasValue ? previous.Value.DistanceTo(pose) : 0;
+            if (step > 0.3)
+            {
+                report.AppendLine($"step {step:0.00} m at {now:0.00} ({tracker.Source}, {doubt})");
+            }
+            largestStep = Math.Max(largestStep, step);
+            previous = pose;
+        }
+        report.AppendLine($"{since:0.00} to {last:0.00} {doubt}, at most {worst:0.00} m from the car");
+        report.AppendLine($"largest error while not gray {largestSure:0.00} m, largest step {largestStep:0.00} m, {rejections.Count} rejected");
+        TestContext.WriteLine(report.ToString());
+        Assert.Less(largestSure, 0.75, report.ToString());
+        Assert.AreEqual(0, rejections.Count, report.ToString());
+        Assert.AreEqual(0, tracker.Relocations, report.ToString());
+    }
+
+    [Test]
+    public void Tracker_MapServiceOff_KeepsTheMapFrame()
+    {
+        Drive drive = new Drive();
+        drive.Run(2);
+        drive.Tracker.IsMapAvailable = false;
+        for (int i = 0; i < 20; i++)
+        {
+            drive.Time += 0.05;
+            drive.X += 0.05;
+            drive.Tracker.AddOdometry(drive.Time, 20, 30 + drive.X, Math.PI / 2);
+            Assert.IsTrue(drive.Tracker.TrySample(drive.Time, out CarPose pose));
+            Assert.AreEqual(drive.X, pose.X, 0.2);
+        }
+        Assert.AreEqual(CarPoseSource.Odometry, drive.Tracker.Source);
+        Assert.AreEqual(CarPoseDoubt.None, drive.Tracker.Doubt);
+    }
+
+    [Test]
+    public void Tracker_NewMap_HoldsUntilItsFirstPose()
+    {
+        Drive drive = new Drive { Speed = 0, X = 4 };
+        drive.Run(1);
+        drive.Tracker.ResetMap();
+        drive.Tracker.AddOdometry(drive.Time + 0.02, 20, 34, Math.PI / 2);
+        Assert.IsTrue(drive.Tracker.TrySample(drive.Time + 0.02, out CarPose pose));
+        Assert.AreEqual(4, pose.X, 1e-6, "not at the odometry pose");
+        Assert.AreEqual(CarPoseDoubt.NoMapPose, drive.Tracker.Doubt);
+        drive.MapError = -4;
+        drive.Run(0.05);
+        Assert.AreEqual(0, drive.Shown.X, 1e-6, "the new map's pose at once");
+        Assert.AreEqual(CarPoseDoubt.None, drive.Tracker.Doubt);
+    }
+
+    [Test]
+    public void Tracker_ConnectedWhileNotLocalized_ShowsTheEstimateAsUncertain()
+    {
+        Drive drive = new Drive { X = 2, Speed = 0 };
+        drive.Tracker.SetLocalized(false, 0);
+        drive.Run(1);
+        Assert.AreEqual(2, drive.Shown.X, 1e-6);
+        Assert.AreEqual(CarPoseDoubt.NotLocalized, drive.Tracker.Doubt);
+    }
+
+    [Test]
+    public void AutonomyStatus_ReadsTheLocalizationMeasures()
+    {
+        AutonomyStatus status = new AutonomyStatus();
+        status.Values["mode"] = "localization";
+        status.Values["scan_fit"] = "0.83";
+        status.Values["pose_sd_m"] = "0.051";
+        status.Values["pose_sd_deg"] = "nan";
+        status.ReadValues();
+        Assert.AreEqual(0.83, status.ScanFit);
+        Assert.AreEqual(0.051, status.SpreadMeters);
+        Assert.IsNull(status.SpreadDegrees);
+        Assert.IsNull(status.Localized);
+    }
+
+    [Test]
+    public void LinkLog_WritesOneRowPerEvent()
+    {
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "racecarsim-linklog-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string path;
+            using (LinkLog log = new LinkLog(folder, "bill", new DateTime(2026, 1, 2, 3, 4, 5)))
+            {
+                path = log.Path;
+                double[] covariance = new double[36];
+                covariance[0] = 0.04;
+                log.MapPose(1, 1.01, new PoseStamped2D { Stamp = 100, X = 1.5, Y = -2, Yaw = 0.25, Covariance = covariance });
+                log.Rejected(new PoseRejection { Time = 2, Distance = 3, DistanceLimit = 0.5, Elapsed = 0.05 });
+                log.Link(3, "a, b");
+            }
+            Assert.AreEqual("20260102_030405_bill.csv", System.IO.Path.GetFileName(path));
+            string[] rows = System.IO.File.ReadAllLines(path);
+            Assert.AreEqual(4, rows.Length);
+            int columns = LinkLog.Header.Split(',').Length;
+            foreach (string row in rows)
+            {
+                Assert.AreEqual(columns, row.Split(',').Length, row);
+            }
+            StringAssert.StartsWith("map,1.0000,1.0100,100.0000,1.5000,-2.0000,0.2500,,,0.200,0.00,", rows[1]);
+            StringAssert.StartsWith("rejected,2.0000,", rows[2]);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, true);
+        }
     }
 
     [Test]
@@ -146,7 +619,7 @@ public class CarLinkWorldTests
         }
         Assert.AreEqual(9.97, CarLinkSession.SampleTime(4999.97, 10.0, clock), 1e-6, "stamp through the clock");
         Assert.AreEqual(10.0, CarLinkSession.SampleTime(5000.05, 10.0, clock), 1e-9, "never after its arrival");
-        Assert.AreEqual(10.0, CarLinkSession.SampleTime(4995.0, 10.0, clock), 1e-9, "far older than its arrival");
+        Assert.AreEqual(5.0, CarLinkSession.SampleTime(4995.0, 10.0, clock), 1e-6, "a late message keeps its time");
         Assert.AreEqual(10.0, CarLinkSession.SampleTime(0, 10.0, clock), "no stamp");
     }
 
@@ -251,6 +724,11 @@ public class CarLinkWorldTests
         AutonomyStatus lost = new AutonomyStatus { Mode = "localization", Map = "lab", Localized = false };
         Assert.AreEqual("lab, not localized", CarWorld.ModeText(lost));
         Assert.AreEqual("Waiting", CarWorld.PoseText(new CarPoseTracker()));
+        Drive drive = new Drive();
+        drive.Run(1);
+        Assert.AreEqual("Map", CarWorld.PoseText(drive.Tracker));
+        drive.Tracker.SetLocalized(false, drive.Time);
+        Assert.AreEqual("Position uncertain", CarWorld.PoseText(drive.Tracker));
     }
 
     [Test]
@@ -258,8 +736,9 @@ public class CarLinkWorldTests
     {
         CarLinkTarget target = new CarLinkTarget { Host = "10.42.0.7" };
         StringAssert.Contains("Join the car's network", CarLinkSession.Describe(new CarApiException(CarApiFailure.NoRoute, "x"), target));
-        StringAssert.Contains("car link is off", CarLinkSession.Describe(new CarApiException(CarApiFailure.Refused, "x"), target));
+        StringAssert.Contains("Mapper is not running on 10.42.0.7", CarLinkSession.Describe(new CarApiException(CarApiFailure.Refused, "x"), target));
         StringAssert.Contains("No answer from 10.42.0.7", CarLinkSession.Describe(new CarApiException(CarApiFailure.Timeout, "x"), target));
+        StringAssert.Contains("Sim Link is off on 10.42.0.7", CarLinkSession.SimLinkOffText(target));
         StringAssert.Contains("error (500)", CarLinkSession.Describe(new CarApiException(CarApiFailure.Http, "x", 500), target));
     }
 }

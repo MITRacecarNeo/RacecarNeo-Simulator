@@ -4,10 +4,11 @@ _The MIT Beaver Works RACECAR simulation environment_
 
 You can learn more about RacecarSim and download the current version [here](https://sites.mit.edu/mit-racecar/resources/).
 
-> **Note**: As of update v2.9.6, the Racecar Neo Simulator is built using Unity `v6000.4.5f1`. Any older (or newer) versions of Unity are not supported. Migration to a newer version of Unity or opening the project in an older version of Unity may be risky and cause unexpected results.
+> **Note**: As of update v2.9.7, the Racecar Neo Simulator is built using Unity `v6000.4.5f1`. Any older (or newer) versions of Unity are not supported. Migration to a newer version of Unity or opening the project in an older version of Unity may be risky and cause unexpected results.
 
 ## Table of Contents
 - [Changelog](#changelog)
+    - [v2.9.7](#v297-update---car-data-12312026)
     - [v2.9.6](#v296-update---mini-grand-prix-fall-2026-1252026)
     - [v2.9.5](#v295-update---mapped-worlds-1172026)
     - [v2.9.4](#v294-update---new-look-10102026)
@@ -26,6 +27,55 @@ You can learn more about RacecarSim and download the current version [here](http
 - [Modeling Error](#modeling-error)
 
 ## Changelog
+
+### v2.9.7 Update - Car data [12/31/2026]
+**Requirements**
+- Use racecar_core `v2.9.7-sim`. `v2.9.3-sim` still works, but a program that
+  ends with `sys.exit()` freezes the simulator for about 5 seconds.
+- Connecting to a physical RACECAR Neo needs driver v0.9.4 or newer. Opening a
+  recording from a file needs no car.
+- Score codes keep their format.
+
+**Physical car**
+- Connect on the Home screen connects to a RACECAR Neo. Join the car's own Wi-Fi
+  first, or a network the car is also on. Then turn on Sim Link under Tools on
+  the car's home page. The simulated car follows the real one inside the car's
+  map; programs do not drive the real car.
+- Map a room from the simulator: Start mapping, drive the car around, Save,
+  Stop, then Save world to make it a level in Map select > Mapped Worlds.
+- Recordings panel: record on the car, then download and open the recording.
+- The car turns gray while its position is uncertain or its data is late.
+
+**Recorded drives**
+- Map select > Mapped Worlds > Open package turns a recording from the car into
+  a level that starts where the drive began.
+- View recording shows the drive on its map, colored by speed, with plots,
+  topics, and mission steps.
+- Floor (mapped world settings): how far the car rolls after its speed is set
+  to 0, measured from the stops in a recording. Built-in levels do not change.
+
+**Races**
+- Each car's program gets its own camera image. In races with two or more cars
+  every program got the same one.
+- Cars stop when the race finishes.
+
+**Sensors and Python connection**
+- LIDAR and cameras no longer see invisible finish lines, penalty zones, and
+  checkpoints in time trial, Grand Prix, and HMC autograder levels.
+- racecar_core versions that read 720 LIDAR samples get a full 360 degree scan
+  and a notice to update the library.
+- A program no longer stops at the start with "unexpected packet with header
+  [1]".
+- macOS: camera images are sent with a larger buffer, for the camera errors in
+  issue 9. Not tested on a Mac yet.
+- Color camera images work in players started with `-batchmode`.
+
+**Settings and menus**
+- Unity Analytics is off. It was on in earlier releases.
+- Car detail is High by default. Saved settings keep their value; choose Low
+  or Medium on slower computers.
+- Settings > Course ID says where to find the ID.
+- Import map accepts paths longer than 32 characters.
 
 ### v2.9.6 Update - Mini Grand Prix Fall 2026 [12/5/2026]
 **Requirements**

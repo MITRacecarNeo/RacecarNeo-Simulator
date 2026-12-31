@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -54,6 +56,11 @@ public class MenuController : MonoBehaviour
     /// The level, mode, and car count chosen last, kept across returns to the menu.
     /// </summary>
     private static LevelInfo lastLevel;
+
+    /// <summary>
+    /// The package the next menu opens, or null.
+    /// </summary>
+    private static string nextPackage;
     private static LevelManagerMode lastMode = LevelManagerMode.Exploration;
     private static int lastCars = 1;
 
@@ -65,6 +72,8 @@ public class MenuController : MonoBehaviour
     private VisualElement bestTimes;
     private VisualElement controls;
     private VisualElement connect;
+    private VisualElement recording;
+    private RecordingScreen recordingScreen;
     private VisualElement dialog;
     private TextField connectHost;
     private TextField connectBridgePort;
@@ -116,16 +125,27 @@ public class MenuController : MonoBehaviour
     private int controlColumns;
     private ScrollView controlsScroll;
 
+    /// <summary>
+    /// Longest file path typed into a dialog, in characters.
+    /// </summary>
+    private const int maxPathLength = 1024;
+
     private Action dialogOk;
     private Action dialogOther;
+    private Task<PackageResult> packageLoad;
+    private CancellationTokenSource packageCancellation;
+    private PackageProgress packageProgress;
+    private string packagePath;
     private int konamiIndex;
 
     #region Public Interface
     /// <summary>
-    /// Whether the Connect tile on Home opens Connect car; grayed out while false. The
-    /// -racecarsim-car launch option connects either way.
+    /// Has the next menu open a data package, for a recording downloaded in the car world.
     /// </summary>
-    public static bool IsConnectCarEnabled { get; set; }
+    public static void OpenPackageOnStart(string path)
+    {
+        MenuController.nextPackage = path;
+    }
 
     /// <summary>
     /// Time in seconds as the menu shows it: s.cc under a minute, m:ss.cc above.
@@ -149,8 +169,11 @@ public class MenuController : MonoBehaviour
         this.bestTimes = this.root.Q("best-times-screen");
         this.controls = this.root.Q("controls-screen");
         this.connect = this.root.Q("connect-screen");
+        this.recording = this.root.Q("recording-screen");
+        this.recordingScreen = new RecordingScreen(this.recording);
+        this.root.Q<Button>("recording-back").clicked += this.CloseRecording;
         this.dialog = this.root.Q("dialog");
-        this.screens = new[] { this.home, this.mapSelect, this.settings, this.bestTimes, this.controls, this.connect };
+        this.screens = new[] { this.home, this.mapSelect, this.settings, this.bestTimes, this.controls, this.connect, this.recording };
         this.playButton = this.root.Q<Button>("play");
 
         this.root.Q<Label>("version").text = $"v{Application.version}";
@@ -160,7 +183,6 @@ public class MenuController : MonoBehaviour
         this.root.Q<Button>("controls").clicked += () => this.Open(this.controls, this.root.Q<Button>("controls-back"));
         this.root.Q<Button>("exit").clicked += () => Application.Quit(0);
         this.root.Q<Button>("connect").clicked += () => this.OpenConnect(null);
-        this.root.Q<Button>("connect").SetEnabled(MenuController.IsConnectCarEnabled);
         this.root.Q<Button>("connect-back").clicked += this.CloseConnect;
         this.root.Q<Button>("connect-cancel").clicked += this.CloseConnect;
         this.connectGo = this.root.Q<Button>("connect-go");
@@ -241,6 +263,10 @@ public class MenuController : MonoBehaviour
             this.OpenConnect(car);
             this.BeginConnect();
         }
+        else if (MenuController.nextPackage != null)
+        {
+            this.OpenNextPackage();
+        }
     }
 
     private void Update()
@@ -254,6 +280,7 @@ public class MenuController : MonoBehaviour
         // Keyboard 2 doubles as gamepad B, so typing in a text field must not go back
         bool back = Input.GetKeyDown(KeyCode.Escape) || (!this.IsTyping() && Controller.WasPressed(Controller.Button.B));
         this.UpdateConnect();
+        this.UpdatePackage();
         if (this.dialog.ClassListContains("mn-dialog-backdrop--open"))
         {
             if (back)
@@ -288,6 +315,17 @@ public class MenuController : MonoBehaviour
             if (back)
             {
                 this.CloseConnect();
+            }
+        }
+        else if (this.recording.ClassListContains(MenuController.openClass))
+        {
+            if (back)
+            {
+                this.CloseRecording();
+            }
+            else
+            {
+                this.recordingScreen.Update(Time.unscaledDeltaTime);
             }
         }
         else if (back && !this.home.ClassListContains(MenuController.openClass))
@@ -527,17 +565,18 @@ public class MenuController : MonoBehaviour
             this.cardButtons[each] = card;
         }
 
-        // Mapped Worlds ends with an import card, and may hold nothing else
-        Button import = null;
+        // Mapped Worlds ends with the cards that add worlds, and may hold nothing else
+        Button package = null;
         if (shown.DisplayName == WorldLevels.CollectionDisplayName)
         {
-            import = MenuController.ImportCard(this.OpenImport);
-            this.cards.Add(import);
+            package = MenuController.AddCard("Open package", this.OpenPackage);
+            this.cards.Add(package);
+            this.cards.Add(MenuController.AddCard("Import map", this.OpenImport));
         }
         if (select == null)
         {
             this.SelectLevel(null);
-            import?.Focus();
+            package?.Focus();
             return;
         }
         this.SelectLevel(select);
@@ -546,9 +585,9 @@ public class MenuController : MonoBehaviour
     }
 
     /// <summary>
-    /// The card that imports a map into Mapped Worlds.
+    /// A card that adds a world to Mapped Worlds.
     /// </summary>
-    private static Button ImportCard(Action clicked)
+    private static Button AddCard(string title, Action clicked)
     {
         Button card = new Button(clicked);
         card.AddToClassList("mn-card");
@@ -561,7 +600,7 @@ public class MenuController : MonoBehaviour
         card.Add(face);
         VisualElement footer = new VisualElement();
         footer.AddToClassList("mn-card-footer");
-        Label name = new Label("Import map");
+        Label name = new Label(title);
         name.AddToClassList("rcn-label");
         name.AddToClassList("mn-card-name");
         footer.Add(name);
@@ -593,7 +632,201 @@ public class MenuController : MonoBehaviour
                 }
             },
             "Cancel",
-            this.FocusMapSelect);
+            this.FocusMapSelect,
+            MenuController.maxPathLength);
+    }
+
+    /// <summary>
+    /// Opens the package set by OpenPackageOnStart: its world when one was built from it, else a new one.
+    /// </summary>
+    private void OpenNextPackage()
+    {
+        // Worlds keep their package's full path
+        string path = System.IO.Path.GetFullPath(MenuController.nextPackage);
+        MenuController.nextPackage = null;
+        CapturedWorld built = WorldLibrary.Default.List().FirstOrDefault(world => world.PackagePath == path);
+        if (built != null)
+        {
+            MenuController.lastLevel = WorldLevels.LevelFor(built);
+        }
+        this.OpenMapSelect();
+        if (built == null)
+        {
+            this.BeginPackage(path);
+        }
+    }
+
+    private void OpenPackage()
+    {
+        this.ShowDialog(
+            "Open package",
+            "Type the path to a data package (.zip) downloaded from the car.",
+            string.Empty,
+            "Open",
+            () => this.BeginPackage(this.root.Q<TextField>("dialog-input").value.Trim().Trim('"')),
+            "Cancel",
+            this.FocusMapSelect,
+            MenuController.maxPathLength);
+    }
+
+    /// <summary>
+    /// What reading a package gave: a world, or a recording to view.
+    /// </summary>
+    private struct PackageResult
+    {
+        public CapturedWorld World;
+        public RecordingReview Review;
+    }
+
+    /// <summary>
+    /// Rebuilds a package's room as a world; a package without a map opens in the viewer instead.
+    /// </summary>
+    private void BeginPackage(string path)
+    {
+        WorldLibrary library = WorldLibrary.Default;
+        TerrainLibrary terrains = TerrainLibrary.Default;
+        this.ReadPackage(path, "Opening package", (package, progress, cancellation) =>
+        {
+            try
+            {
+                return new PackageResult { World = library.SaveFromPackage(package, progress, cancellation, terrains) };
+            }
+            catch (PackageWithoutMapException)
+            {
+                return new PackageResult { Review = RecordingReview.Read(package, progress, cancellation) };
+            }
+        });
+    }
+
+    /// <summary>
+    /// Opens the selected world's recording in the viewer.
+    /// </summary>
+    private void ViewRecording()
+    {
+        string path = WorldLevels.WorldOf(this.level)?.RecordingPath();
+        if (path != null)
+        {
+            this.ReadPackage(path, "Opening recording", (package, progress, cancellation) =>
+                new PackageResult { Review = RecordingReview.Read(package, progress, cancellation) });
+        }
+    }
+
+    /// <summary>
+    /// Returns from the viewer to Mapped Worlds.
+    /// </summary>
+    private void CloseRecording()
+    {
+        LevelInfo selected = this.level;
+        this.recordingScreen.Close();
+        this.OpenMapSelect();
+        LevelCollection worlds = this.collections[this.collections.Count - 1];
+        this.ShowCollection(worlds, worlds.Levels.Contains(selected) ? selected : worlds.Levels.FirstOrDefault());
+    }
+
+    /// <summary>
+    /// Reads a package off the main thread; UpdatePackage follows it.
+    /// </summary>
+    private void ReadPackage(string path, string title, Func<CarDataPackage, IProgress<double>, CancellationToken, PackageResult> read)
+    {
+        CancellationTokenSource cancellation = new CancellationTokenSource();
+        PackageProgress progress = new PackageProgress();
+        this.packagePath = path;
+        this.packageProgress = progress;
+        this.packageCancellation = cancellation;
+        this.packageLoad = Task.Run(() =>
+        {
+            using (CarDataPackage package = CarDataPackage.Open(path))
+            {
+                return read(package, progress, cancellation.Token);
+            }
+        });
+        this.ShowDialog(title, MenuController.PackageProgressText(0), null, "Cancel", this.CancelPackage, null, null);
+    }
+
+    private void CancelPackage()
+    {
+        this.packageCancellation?.Cancel();
+        this.FocusMapSelect();
+    }
+
+    /// <summary>
+    /// Shows a package's progress, then its world selected in map select or its recording in the
+    /// viewer, or why it failed.
+    /// </summary>
+    private void UpdatePackage()
+    {
+        if (this.packageLoad == null)
+        {
+            return;
+        }
+        if (!this.packageLoad.IsCompleted)
+        {
+            if (!this.packageCancellation.IsCancellationRequested)
+            {
+                this.root.Q<Label>("dialog-text").text = MenuController.PackageProgressText(this.packageProgress.Value);
+            }
+            return;
+        }
+        Task<PackageResult> load = this.packageLoad;
+        bool isCancelled = this.packageCancellation.IsCancellationRequested;
+        this.packageLoad = null;
+        this.packageCancellation.Dispose();
+        this.packageCancellation = null;
+        if (load.Status == TaskStatus.RanToCompletion && load.Result.Review != null)
+        {
+            if (!isCancelled)
+            {
+                this.CloseDialog(() =>
+                {
+                    this.recordingScreen.Show(load.Result.Review);
+                    this.Open(this.recording, this.root.Q<Button>("rv-play"));
+                });
+            }
+            return;
+        }
+        if (load.Status == TaskStatus.RanToCompletion)
+        {
+            // A cancel that came after the last check still leaves a finished world, so show it
+            MenuController.lastLevel = WorldLevels.LevelFor(load.Result.World);
+            if (!isCancelled)
+            {
+                this.CloseDialog(this.OpenMapSelect);
+            }
+            else if (this.mapSelect.ClassListContains(MenuController.openClass))
+            {
+                this.OpenMapSelect();
+            }
+            return;
+        }
+        if (isCancelled)
+        {
+            return;
+        }
+        Exception error = load.Exception?.InnerException;
+        Debug.LogWarning($"Worlds: package {this.packagePath} not opened: {error}");
+        string reason = error is CarLinkFormatException || error is System.IO.IOException || error is UnauthorizedAccessException
+            || error is ArgumentException || error is NotSupportedException ? error.Message : "Unexpected error.";
+        this.ShowDialog("Package not opened", char.ToUpperInvariant(reason[0]) + reason.Substring(1), null, "OK", this.FocusMapSelect, null, null);
+    }
+
+    private static string PackageProgressText(double fraction)
+    {
+        return $"Reading the recording: {(fraction * 100).ToString("0", CultureInfo.InvariantCulture)}%";
+    }
+
+    /// <summary>
+    /// The newest progress value, set by the loading thread and read by the menu.
+    /// </summary>
+    private sealed class PackageProgress : IProgress<double>
+    {
+        private double value;
+
+        public double Value { get { return Volatile.Read(ref this.value); } }
+
+        public void Report(double done)
+        {
+            Volatile.Write(ref this.value, done);
+        }
     }
 
     /// <summary>
@@ -645,7 +878,7 @@ public class MenuController : MonoBehaviour
         this.modes.style.display = selected != null && world == null ? DisplayStyle.Flex : DisplayStyle.None;
         if (selected == null)
         {
-            // An empty Mapped Worlds: only the import card
+            // An empty Mapped Worlds: only the cards that add worlds
             this.detailThumbnail.style.backgroundImage = StyleKeyword.None;
             this.detailCollection.text = this.collection.DisplayName.ToUpperInvariant();
             this.detailTitle.text = this.collection.DisplayName;
@@ -746,7 +979,7 @@ public class MenuController : MonoBehaviour
         SceneFlow.LoadLevel(LevelManager.LevelManagerMode == LevelManagerMode.Autograder ? requested.AutograderBuildIndex : requested.BuildIndex);
     }
     /// <summary>
-    /// Wall height, speck filter, and closed edges for the selected mapped world, saved to its
+    /// Wall height, speck filter, closed edges, and floor for the selected mapped world, saved to its
     /// world.json on each change; and Delete world.
     /// </summary>
     private void BuildWorldOptions()
@@ -770,10 +1003,26 @@ public class MenuController : MonoBehaviour
             "Close open edges",
             () => WorldLevels.WorldOf(this.level)?.Unknown == CapturedWorld.UnknownClosed,
             value => this.ChangeWorld(world => world.Unknown = value ? CapturedWorld.UnknownClosed : CapturedWorld.UnknownOpen));
+        this.root.Q<Button>("world-floor-less").clicked += () => this.StepFloor(-1);
+        this.root.Q<Button>("world-floor-more").clicked += () => this.StepFloor(1);
+        this.root.Q<Button>("world-recording").clicked += this.ViewRecording;
         this.root.Q<Button>("world-delete").clicked += this.ConfirmDeleteWorld;
     }
 
-    private void ChangeWorld(Action<CapturedWorld> change)
+    /// <summary>
+    /// Gives the selected world the next floor: the default one, then every measured one.
+    /// </summary>
+    private void StepFloor(int step)
+    {
+        List<string> floors = new List<string> { null };
+        floors.AddRange(TerrainLibrary.Default.List().Select(profile => profile.Name));
+        int current = Mathf.Max(0, floors.IndexOf(WorldLevels.WorldOf(this.level)?.Terrain));
+        string next = floors[(current + step + floors.Count) % floors.Count];
+        this.ChangeWorld(world => world.Terrain = next, false);
+    }
+
+    /// <param name="isRebuilt">True when the change builds the walls differently.</param>
+    private void ChangeWorld(Action<CapturedWorld> change, bool isRebuilt = true)
     {
         CapturedWorld world = WorldLevels.WorldOf(this.level);
         if (world == null)
@@ -783,7 +1032,7 @@ public class MenuController : MonoBehaviour
         change(world);
         try
         {
-            WorldLibrary.SaveSettings(world);
+            WorldLibrary.SaveSettings(world, isRebuilt);
         }
         catch (Exception exception) when (exception is System.IO.IOException || exception is UnauthorizedAccessException)
         {
@@ -811,6 +1060,15 @@ public class MenuController : MonoBehaviour
         }
         Button close = this.root.Q("world-close").Q<Button>();
         close.EnableInClassList("mn-switch--on", world.Unknown == CapturedWorld.UnknownClosed);
+        List<TerrainProfile> floors = TerrainLibrary.Default.List();
+        bool isMeasured = floors.Any(profile => profile.Name == world.Terrain);
+        this.root.Q<Label>("world-floor").text = isMeasured ? world.Terrain : "Default";
+        this.root.Q<Button>("world-floor-less").SetEnabled(floors.Count > 0);
+        this.root.Q<Button>("world-floor-more").SetEnabled(floors.Count > 0);
+        string path = world.RecordingPath();
+        Button view = this.root.Q<Button>("world-recording");
+        view.style.display = path != null ? DisplayStyle.Flex : DisplayStyle.None;
+        view.SetEnabled(System.IO.File.Exists(path) || System.IO.Directory.Exists(path));
     }
 
     private void ConfirmDeleteWorld()
@@ -1270,12 +1528,13 @@ public class MenuController : MonoBehaviour
     #endregion
 
     #region Dialog
-    private void ShowDialog(string title, string text, string input, string ok, Action onOk, string other, Action onOther)
+    private void ShowDialog(string title, string text, string input, string ok, Action onOk, string other, Action onOther, int inputLength = 32)
     {
         this.root.Q<Label>("dialog-title").text = title;
         this.root.Q<Label>("dialog-text").text = text;
         TextField field = this.root.Q<TextField>("dialog-input");
         field.style.display = input != null ? DisplayStyle.Flex : DisplayStyle.None;
+        field.maxLength = inputLength;
         field.SetValueWithoutNotify(input ?? string.Empty);
         this.root.Q<Button>("dialog-ok").text = ok;
         Button otherButton = this.root.Q<Button>("dialog-other");

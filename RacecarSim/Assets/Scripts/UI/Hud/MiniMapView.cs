@@ -105,20 +105,20 @@ public partial class MiniMapView : VisualElement
 
         // Car arrow at the center, rotated to the heading
         float radians = this.heading * Mathf.Deg2Rad;
-        MiniMapView.DrawCarArrow(p, size / 2, new Vector2(Mathf.Sin(radians), -Mathf.Cos(radians)));
+        MiniMapView.DrawCarArrow(p, size / 2, new Vector2(Mathf.Sin(radians), -Mathf.Cos(radians)), ThemeTokens.LedRed);
     }
 
     /// <summary>
-    /// The car marker shared by the overhead maps: an LED red arrowhead with a charcoal outline.
+    /// The car marker shared by the overhead maps: an arrowhead with a charcoal outline.
     /// </summary>
     /// <param name="at">Arrow center, in panel pixels.</param>
     /// <param name="forward">Unit heading on the panel (y down).</param>
-    public static void DrawCarArrow(Painter2D p, Vector2 at, Vector2 forward)
+    public static void DrawCarArrow(Painter2D p, Vector2 at, Vector2 forward, Color fill)
     {
         // Shape points: x to the car's right, y toward its rear
         Vector2 right = new Vector2(-forward.y, forward.x);
         Vector2 Point(float x, float y) => at + right * x - forward * y;
-        p.fillColor = ThemeTokens.LedRed;
+        p.fillColor = fill;
         p.strokeColor = ThemeTokens.Charcoal;
         p.lineWidth = 2;
         p.BeginPath();

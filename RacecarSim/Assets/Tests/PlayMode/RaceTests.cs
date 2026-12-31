@@ -50,6 +50,26 @@ public class RaceTests
     }
 
     [UnityTest]
+    public IEnumerator Finish_StopsTheCar()
+    {
+        Racecar car = LevelManager.GetCar();
+        car.Drive.Speed = 0.5f;
+        car.Drive.Angle = 0.3f;
+
+        for (int i = 0; i < LevelManager.LevelInfo.NumCheckpoints; i++)
+        {
+            LevelManager.HandleCheckpoint(0, i);
+        }
+        Assert.AreEqual(0.5f, car.Drive.Speed, "Checkpoints leave the command alone.");
+
+        LevelManager.HandleFinish(0);
+        Assert.AreEqual(SimulationMode.Finished, LevelManager.Mode);
+        Assert.AreEqual(0, car.Drive.Speed, "speed after the finish");
+        Assert.AreEqual(0, car.Drive.Angle, "angle after the finish");
+        yield return null;
+    }
+
+    [UnityTest]
     public IEnumerator Failure_StopsCheckpointProgress()
     {
         LevelManager.HandleCheckpoint(0, 0);

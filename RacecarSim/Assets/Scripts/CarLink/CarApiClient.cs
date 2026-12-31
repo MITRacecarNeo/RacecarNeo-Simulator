@@ -66,10 +66,16 @@ public class CarApiException : Exception
     /// </summary>
     public int StatusCode { get; }
 
-    public CarApiException(CarApiFailure failure, string message, int statusCode = 0) : base(message)
+    /// <summary>
+    /// The car's own word for a refusal (for example "exists" or "driving"), or null.
+    /// </summary>
+    public string Reason { get; }
+
+    public CarApiException(CarApiFailure failure, string message, int statusCode = 0, string reason = null) : base(message)
     {
         this.Failure = failure;
         this.StatusCode = statusCode;
+        this.Reason = reason;
     }
 }
 
@@ -128,13 +134,28 @@ public sealed class CarApiClient : IDisposable
     public const double RequestTimeout = 5;
 
     /// <summary>
+    /// Seconds the car may take to start or stop a recording; it answers when done.
+    /// </summary>
+    public const double RecordingTimeout = 45;
+
+    /// <summary>
     /// Client name sent with map commands, shown on the car as who started a run.
     /// </summary>
     public const string ClientName = "racecarsim";
+
+    /// <summary>
+    /// Longest time without data during a download (in seconds).
+    /// </summary>
+    public const double DefaultDownloadStall = 15;
     #endregion
 
     #region Public Interface
     public Uri BaseUri { get; }
+
+    /// <summary>
+    /// Time without data after which a download fails (in seconds); the partial file stays.
+    /// </summary>
+    public double DownloadStall { get; set; } = CarApiClient.DefaultDownloadStall;
 
     /// <param name="host">Car address or name, for example 10.42.0.1.</param>
     /// <param name="port">API port, 8084 by default on the car.</param>
@@ -183,8 +204,32 @@ public sealed class CarApiClient : IDisposable
             CarApiClient.CheckName(action.From);
         }
         CarLinkValue result = await this.PostJsonAsync("action", CarApiClient.ActionBody(action), cancellation).ConfigureAwait(false);
-        CarLinkValue job = result["job"];
-        return job.IsNull ? null : (job.Kind == CarLinkValueKind.String ? job.AsString() : CarLinkJson.Write(job));
+        return ApiState.Id(result["job"]);
+    }
+
+    /// <summary>
+    /// The car's finished recordings, newest first.
+    /// </summary>
+    public async Task<List<RecordingEntry>> GetRecordingsAsync(CancellationToken cancellation = default)
+    {
+        CarLinkValue value = await this.GetJsonAsync("recordings", cancellation).ConfigureAwait(false);
+        return CarApiClient.Parse(() => RecordingEntry.ParseList(value));
+    }
+
+    /// <summary>
+    /// Starts a recording on the car; returns its name there, with the date and time in front.
+    /// </summary>
+    public Task<string> StartRecordingAsync(string name = null, CancellationToken cancellation = default)
+    {
+        return this.SendRecordingAsync("start", name, cancellation);
+    }
+
+    /// <summary>
+    /// Stops the car's recording; returns its name, or null when nothing was recording.
+    /// </summary>
+    public Task<string> StopRecordingAsync(CancellationToken cancellation = default)
+    {
+        return this.SendRecordingAsync("stop", null, cancellation);
     }
 
     /// <summary>
@@ -200,64 +245,36 @@ public sealed class CarApiClient : IDisposable
         {
             throw new CarApiException(CarApiFailure.BadName, $"'{file}' is not a map file the car serves");
         }
-        string partial = path + ".part";
-        long existing = File.Exists(partial) ? new FileInfo(partial).Length : 0;
-        using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri(this.BaseUri, $"maps/{map}/files/{file}")))
-        {
-            if (existing > 0)
-            {
-                request.Headers.Range = new RangeHeaderValue(existing, null);
-            }
-            using (HttpResponseMessage response = await this.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, null, cancellation).ConfigureAwait(false))
-            {
-                await CarApiClient.EnsureSuccessAsync(response).ConfigureAwait(false);
-                bool isResume = response.StatusCode == HttpStatusCode.PartialContent;
-                if (!isResume)
-                {
-                    existing = 0;
-                }
-                long? total = response.Content.Headers.ContentLength + existing;
-                using (Stream source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                using (FileStream target = new FileStream(partial, isResume ? FileMode.Append : FileMode.Create, FileAccess.Write))
-                {
-                    byte[] buffer = new byte[81920];
-                    long written = existing;
-                    int read;
-                    while ((read = await source.ReadAsync(buffer, 0, buffer.Length, cancellation).ConfigureAwait(false)) > 0)
-                    {
-                        await target.WriteAsync(buffer, 0, read, cancellation).ConfigureAwait(false);
-                        written += read;
-                        if (total.HasValue && total.Value > 0)
-                        {
-                            progress?.Report((double)written / total.Value);
-                        }
-                    }
-                }
-                string expected = CarApiClient.Header(response, "X-Content-SHA256");
-                if (expected != null)
-                {
-                    string actual = CarApiClient.Sha256(partial);
-                    if (!string.Equals(expected.Trim(), actual, StringComparison.OrdinalIgnoreCase))
-                    {
-                        File.Delete(partial);
-                        throw new CarApiException(CarApiFailure.Checksum, $"{file} did not match the car's checksum");
-                    }
-                }
-            }
-        }
-        if (File.Exists(path))
-        {
-            File.Delete(path);
-        }
-        File.Move(partial, path);
+        await this.DownloadAsync($"maps/{map}/files/{file}", file, path, progress, cancellation).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// True for a map name the car accepts: letters, digits, '_' and '-'.
+    /// Downloads a recording from the car as a data package (.zip), resuming and checking it as
+    /// DownloadFileAsync does.
+    /// </summary>
+    public async Task DownloadRecordingAsync(string recording, string path, IProgress<double> progress = null, CancellationToken cancellation = default)
+    {
+        if (!CarApiClient.IsValidRecordingName(recording))
+        {
+            throw new CarApiException(CarApiFailure.BadName, $"'{recording}' is not a valid recording name");
+        }
+        await this.DownloadAsync($"recordings/{recording}/package", recording, path, progress, cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// True for a map name the car accepts: letters, digits, '_' and '-', with no '-' first.
     /// </summary>
     public static bool IsValidName(string name)
     {
         return !string.IsNullOrEmpty(name) && CarApiClient.namePattern.IsMatch(name);
+    }
+
+    /// <summary>
+    /// True for a recording name the car serves: as a map name, with dots after the first character.
+    /// </summary>
+    public static bool IsValidRecordingName(string name)
+    {
+        return !string.IsNullOrEmpty(name) && CarApiClient.recordingPattern.IsMatch(name);
     }
 
     /// <summary>
@@ -266,7 +283,7 @@ public sealed class CarApiClient : IDisposable
     public static bool IsAllowedFile(string map, string file)
     {
         return file == map + ".pgm" || file == map + ".yaml" || file == "meta.yaml" || file == "last_pose.yaml"
-            || file == "session.tar" || file == "rgbd.tar";
+            || file == "rgbd.tar";
     }
 
     /// <summary>
@@ -313,9 +330,89 @@ public sealed class CarApiClient : IDisposable
     }
     #endregion
 
-    private static readonly Regex namePattern = new Regex("^[A-Za-z0-9_-]+$");
+    private static readonly Regex namePattern = new Regex(@"^[A-Za-z0-9_][A-Za-z0-9_-]*\z");
+    private static readonly Regex recordingPattern = new Regex(@"^[A-Za-z0-9_-][A-Za-z0-9._-]*\z");
 
     private readonly HttpClient http;
+
+    private async Task DownloadAsync(string relative, string label, string path, IProgress<double> progress, CancellationToken cancellation)
+    {
+        string partial = path + ".part";
+        long existing = File.Exists(partial) ? new FileInfo(partial).Length : 0;
+        bool isPastEnd = false;
+        using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri(this.BaseUri, relative)))
+        {
+            if (existing > 0)
+            {
+                request.Headers.Range = new RangeHeaderValue(existing, null);
+            }
+            await this.ExchangeAsync(request, this.DownloadStall, cancellation, async (response, limit) =>
+            {
+                isPastEnd = existing > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable;
+                if (!isPastEnd)
+                {
+                    await this.ReceiveAsync(response, existing, label, partial, progress, limit).ConfigureAwait(false);
+                }
+            }).ConfigureAwait(false);
+        }
+        if (isPastEnd)
+        {
+            // The partial file is already as long as the car's file, or longer: start over.
+            File.Delete(partial);
+            await this.DownloadAsync(relative, label, path, progress, cancellation).ConfigureAwait(false);
+            return;
+        }
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+        File.Move(partial, path);
+    }
+
+    /// <summary>
+    /// Writes a download's body to the partial file, after its existing bytes when the car resumes
+    /// it, and checks the whole file against the car's SHA-256.
+    /// </summary>
+    private async Task ReceiveAsync(HttpResponseMessage response, long existing, string label, string partial, IProgress<double> progress, CancellationTokenSource limit)
+    {
+        await CarApiClient.EnsureSuccessAsync(response).ConfigureAwait(false);
+        bool isResume = response.StatusCode == HttpStatusCode.PartialContent;
+        if (!isResume)
+        {
+            existing = 0;
+        }
+        long? total = response.Content.Headers.ContentLength + existing;
+        using (Stream source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+        using (FileStream target = new FileStream(partial, isResume ? FileMode.Append : FileMode.Create, FileAccess.Write))
+        {
+            byte[] buffer = new byte[81920];
+            long written = existing;
+            int read;
+            while ((read = await source.ReadAsync(buffer, 0, buffer.Length, limit.Token).ConfigureAwait(false)) > 0)
+            {
+                limit.CancelAfter(TimeSpan.FromSeconds(this.DownloadStall));
+                await target.WriteAsync(buffer, 0, read, limit.Token).ConfigureAwait(false);
+                written += read;
+                if (total.HasValue && total.Value > 0)
+                {
+                    progress?.Report((double)written / total.Value);
+                }
+            }
+        }
+        // A reply closed by the limit can look like one that ended
+        limit.Token.ThrowIfCancellationRequested();
+        limit.CancelAfter(Timeout.InfiniteTimeSpan);
+        string expected = CarApiClient.Header(response, "X-Content-SHA256");
+        if (expected != null)
+        {
+            string actual = CarApiClient.Sha256(partial);
+            if (!string.Equals(expected.Trim(), actual, StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(partial);
+                throw new CarApiException(CarApiFailure.Checksum, $"{label} did not match the car's checksum");
+            }
+        }
+    }
 
     private async Task<CarLinkValue> GetJsonAsync(string relative, CancellationToken cancellation)
     {
@@ -325,46 +422,78 @@ public sealed class CarApiClient : IDisposable
         }
     }
 
-    private async Task<CarLinkValue> PostJsonAsync(string relative, CarLinkValue body, CancellationToken cancellation)
+    private async Task<string> SendRecordingAsync(string action, string name, CancellationToken cancellation)
+    {
+        Dictionary<string, CarLinkValue> body = new Dictionary<string, CarLinkValue>
+        {
+            { "action", CarLinkValue.FromString(action) },
+            { "client", CarLinkValue.FromString(CarApiClient.ClientName) },
+        };
+        if (!string.IsNullOrEmpty(name))
+        {
+            body["name"] = CarLinkValue.FromString(name);
+        }
+        CarLinkValue result = await this.PostJsonAsync("recording", CarLinkValue.FromMap(body), cancellation, CarApiClient.RecordingTimeout).ConfigureAwait(false);
+        return CarApiClient.Parse(() => CarLinkFields.OptionalString(result, "name"));
+    }
+
+    private async Task<CarLinkValue> PostJsonAsync(string relative, CarLinkValue body, CancellationToken cancellation, double timeout = CarApiClient.RequestTimeout)
     {
         using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, new Uri(this.BaseUri, relative)))
         {
             request.Content = new StringContent(CarLinkJson.Write(body), Encoding.UTF8, "application/json");
-            return await this.SendForJsonAsync(request, cancellation).ConfigureAwait(false);
+            return await this.SendForJsonAsync(request, cancellation, timeout).ConfigureAwait(false);
         }
     }
 
-    private async Task<CarLinkValue> SendForJsonAsync(HttpRequestMessage request, CancellationToken cancellation)
+    private async Task<CarLinkValue> SendForJsonAsync(HttpRequestMessage request, CancellationToken cancellation, double timeout = CarApiClient.RequestTimeout)
     {
-        using (HttpResponseMessage response = await this.SendAsync(request, HttpCompletionOption.ResponseContentRead, CarApiClient.RequestTimeout, cancellation).ConfigureAwait(false))
+        string text = null;
+        await this.ExchangeAsync(request, timeout, cancellation, async (response, limit) =>
         {
             await CarApiClient.EnsureSuccessAsync(response).ConfigureAwait(false);
-            string text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             try
             {
-                return CarLinkJson.Parse(text);
+                text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                limit.Token.ThrowIfCancellationRequested();
             }
-            catch (CarLinkFormatException exception)
+            catch (IOException exception)
             {
-                throw new CarApiException(CarApiFailure.Format, exception.Message);
+                throw new CarApiException(CarApiFailure.NoRoute, $"the reply broke off: {exception.Message}");
             }
+        }).ConfigureAwait(false);
+        try
+        {
+            return CarLinkJson.Parse(text);
+        }
+        catch (CarLinkFormatException exception)
+        {
+            throw new CarApiException(CarApiFailure.Format, exception.Message);
         }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, HttpCompletionOption completion, double? timeoutSeconds, CancellationToken cancellation)
+    /// <summary>
+    /// Sends a request and hands over the reply once its headers are here. The limit covers the
+    /// whole exchange; receive may extend it.
+    /// </summary>
+    private async Task ExchangeAsync(HttpRequestMessage request, double seconds, CancellationToken cancellation, Func<HttpResponseMessage, CancellationTokenSource, Task> receive)
     {
-        using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+        using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
         {
-            if (timeoutSeconds.HasValue)
-            {
-                timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds.Value));
-            }
+            limit.CancelAfter(TimeSpan.FromSeconds(seconds));
             try
             {
-                return await this.http.SendAsync(request, completion, timeout.Token).ConfigureAwait(false);
+                using (HttpResponseMessage response = await this.http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false))
+                // A read waiting for the rest of a reply ignores the token and keeps one of the few
+                // connections to the car; closing the reply ends both
+                using (limit.Token.Register(response.Dispose))
+                {
+                    await receive(response, limit).ConfigureAwait(false);
+                }
             }
-            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            catch (Exception exception) when (limit.IsCancellationRequested && !(exception is CarApiException))
             {
+                cancellation.ThrowIfCancellationRequested();
                 throw new CarApiException(CarApiFailure.Timeout, $"no answer from {this.BaseUri.Host}:{this.BaseUri.Port}");
             }
             catch (HttpRequestException exception)
@@ -407,18 +536,20 @@ public sealed class CarApiClient : IDisposable
         }
         int status = (int)response.StatusCode;
         string message = null;
+        string reason = null;
         try
         {
             string text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             CarLinkValue body = CarLinkJson.Parse(text);
             message = body["message"].Kind == CarLinkValueKind.String ? body["message"].AsString() : null;
+            reason = body["reason"].Kind == CarLinkValueKind.String ? body["reason"].AsString() : null;
         }
         catch (CarLinkFormatException)
         {
             // Not a JSON error body; the status alone describes it
         }
         message = message ?? response.ReasonPhrase ?? "error";
-        throw new CarApiException(status == 409 ? CarApiFailure.Busy : CarApiFailure.Http, $"car returned {status}: {message}", status);
+        throw new CarApiException(status == 409 ? CarApiFailure.Busy : CarApiFailure.Http, $"car returned {status}: {message}", status, reason);
     }
 
     private static T Parse<T>(Func<T> parse)

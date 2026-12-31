@@ -28,7 +28,7 @@ public enum CarLinkStatus
     Reconnecting,
 
     /// <summary>
-    /// The first connection failed; FailureMessage says why.
+    /// The first connection failed, or another car answered later; FailureMessage says why.
     /// </summary>
     Failed,
 
@@ -87,7 +87,7 @@ public sealed class CarLinkSession : MonoBehaviour
     public CarLinkStatus Status { get; private set; }
 
     /// <summary>
-    /// Why the connection failed, for the connect screen; null otherwise.
+    /// Why the connection failed or ended, for the connect screen and the car panel; null otherwise.
     /// </summary>
     public string FailureMessage { get; private set; }
 
@@ -152,9 +152,19 @@ public sealed class CarLinkSession : MonoBehaviour
     public CarMapRun MapRun { get; private set; }
 
     /// <summary>
+    /// The car's recordings; null until connected and for a car without them on its API.
+    /// </summary>
+    public CarRecordings Recordings { get; private set; }
+
+    /// <summary>
     /// Records the trajectory while the car maps the run started from here.
     /// </summary>
     public SessionRecorder Recorder { get; } = new SessionRecorder();
+
+    /// <summary>
+    /// The link log, or null without -racecarsim-link-log.
+    /// </summary>
+    public LinkLog Log { get; private set; }
 
     /// <summary>
     /// Sets the newest map, as a received /map would (offline sessions and tests).
@@ -177,6 +187,33 @@ public sealed class CarLinkSession : MonoBehaviour
     }
 
     /// <summary>
+    /// Sets the newest autonomy state, as a received /autonomy/status would (offline sessions and
+    /// tests).
+    /// </summary>
+    /// <param name="time">Link time it arrived (RosBridgeClient.Now).</param>
+    public void SetAutonomy(AutonomyStatus status, double time)
+    {
+        bool? wasLocalized = this.Autonomy?.Localized;
+        this.Autonomy = status;
+        bool hasMap = status.Mode == "mapping" || status.Mode == "localization";
+        string mapKey = hasMap ? status.Mode + " " + status.Map : null;
+        if (mapKey != null && this.trackedMap != null && mapKey != this.trackedMap)
+        {
+            this.Tracker.ResetMap();
+        }
+        this.trackedMap = mapKey ?? this.trackedMap;
+        this.Tracker.IsMapAvailable = hasMap;
+        // The fit first: it tells how a car that lost its position went on
+        this.Tracker.SetScanFit(status.Mode == "localization" ? status.ScanFit : null, time);
+        this.Tracker.SetLocalized(!hasMap || status.Localized != false, time);
+        this.Log?.Status(time, status);
+        if (hasMap && wasLocalized != status.Localized && status.Localized.HasValue)
+        {
+            Debug.Log($"Car link: the car is {(status.Localized.Value ? "localized" : "not localized")} on {status.Map}");
+        }
+    }
+
+    /// <summary>
     /// Starts connecting to a car, closing any open session.
     /// </summary>
     public static CarLinkSession Begin(CarLinkTarget target)
@@ -188,11 +225,17 @@ public sealed class CarLinkSession : MonoBehaviour
     }
 
     /// <summary>
-    /// A session without a network connection, whose tracker the caller feeds (tests).
+    /// A session without a bridge, whose tracker the caller feeds (tests).
     /// </summary>
-    public static CarLinkSession BeginOffline(CarLinkTarget target)
+    /// <param name="api">The car's API for the mapping and recording controls, or null for none.</param>
+    public static CarLinkSession BeginOffline(CarLinkTarget target, CarApiClient api = null)
     {
         CarLinkSession session = CarLinkSession.Create(target);
+        if (api != null)
+        {
+            session.api = api;
+            session.BeginControls(target.Host, true);
+        }
         session.Status = CarLinkStatus.Offline;
         return session;
     }
@@ -217,16 +260,26 @@ public sealed class CarLinkSession : MonoBehaviour
     private Task<CarLinkValue> clockRequest;
     private double clockSentAt;
     private float nextClock;
+    private bool mustCheckCar;
+    private Task<RacecarInfo> carCheck;
+    private double nextCarCheck;
+    private string trackedMap;
+    private CarPoseDoubt loggedDoubt;
 
     private void Update()
     {
+        // The API is separate from the bridge: map commands and downloads go on while it reconnects
+        this.CheckCar();
+        if (this.MapRun?.IsHeld == false)
+        {
+            this.MapRun.Tick(RosBridgeClient.Now);
+            this.Recordings?.Tick(RosBridgeClient.Now);
+        }
         if (this.Bridge == null)
         {
             return;
         }
         this.Bridge.Poll();
-        // The API is separate from the bridge: map commands and downloads go on while it reconnects
-        this.MapRun?.Tick(RosBridgeClient.Now);
 
         if (this.Status == CarLinkStatus.Connected || this.Status == CarLinkStatus.Reconnecting)
         {
@@ -234,6 +287,11 @@ public sealed class CarLinkSession : MonoBehaviour
             if (next == CarLinkStatus.Reconnecting && this.Status == CarLinkStatus.Connected)
             {
                 this.Clock.Reset();
+                this.mustCheckCar = true;
+            }
+            if (next != this.Status)
+            {
+                this.Log?.Link(RosBridgeClient.Now, next.ToString());
             }
             this.Status = next;
         }
@@ -243,6 +301,59 @@ public sealed class CarLinkSession : MonoBehaviour
             this.SyncClock();
         }
         this.Record();
+        this.LogShown();
+    }
+
+    /// <summary>
+    /// After lost contact, asks the address which car it is before anything else is sent to it:
+    /// every car has the same address on its own Wi-Fi.
+    /// </summary>
+    private void CheckCar()
+    {
+        if (this.Bridge == null || this.MapRun == null || !(this.mustCheckCar || this.MapRun.HasLostContact))
+        {
+            return;
+        }
+        this.MapRun.IsHeld = true;
+        double now = RosBridgeClient.Now;
+        if (this.carCheck == null)
+        {
+            if (now >= this.nextCarCheck)
+            {
+                this.nextCarCheck = now + CarMapRun.PollInterval;
+                this.carCheck = this.api.GetInfoAsync();
+            }
+            return;
+        }
+        if (!this.carCheck.IsCompleted)
+        {
+            return;
+        }
+        Task<RacecarInfo> check = this.carCheck;
+        this.carCheck = null;
+        if (check.Status != TaskStatus.RanToCompletion)
+        {
+            _ = check.Exception;
+            return;
+        }
+        if ((check.Result.Hostname ?? string.Empty) == this.Target.Name)
+        {
+            this.ConfirmCar();
+            return;
+        }
+        Debug.LogWarning($"Car link: {this.Target.Name} was here, now {check.Result.Hostname} answers");
+        this.mustCheckCar = false;
+        this.Fail($"Another car answered: {check.Result.Hostname}. Select Disconnect. Then connect again.");
+    }
+
+    private void LogShown()
+    {
+        if (this.Tracker.Doubt != this.loggedDoubt)
+        {
+            this.loggedDoubt = this.Tracker.Doubt;
+            Debug.Log(this.loggedDoubt == CarPoseDoubt.None ? "Car link: position good" : $"Car link: position uncertain ({this.loggedDoubt})");
+        }
+        this.Log?.Shown(RosBridgeClient.Now, this.Tracker);
     }
 
     /// <summary>
@@ -261,7 +372,7 @@ public sealed class CarLinkSession : MonoBehaviour
             this.Recorder.End();
         }
         double now = RosBridgeClient.Now;
-        if (!this.Recorder.IsRecording || this.Status != CarLinkStatus.Connected || !this.Tracker.TrySample(now, out CarPose pose))
+        if (!this.Recorder.IsRecording || this.mustCheckCar || this.Status != CarLinkStatus.Connected || !this.Tracker.TrySample(now, out CarPose pose) || this.Tracker.IsStale)
         {
             return;
         }
@@ -316,6 +427,11 @@ public sealed class CarLinkSession : MonoBehaviour
                 : "This car's software is too old for this simulator.");
             yield break;
         }
+        if (this.Info.SimLinkOn == false)
+        {
+            this.Fail(CarLinkSession.SimLinkOffText(this.Target));
+            yield break;
+        }
 
         this.Status = CarLinkStatus.Connecting;
         this.Bridge = new RosBridgeClient();
@@ -338,10 +454,40 @@ public sealed class CarLinkSession : MonoBehaviour
             yield break;
         }
         this.Target.Name = this.Info.Hostname ?? string.Empty;
-        string carFolder = Path.Combine(SavedDataManager.DataDirectory, CarLinkSession.CarMapsFolder,
-            CarMapRun.CarFolderName(string.IsNullOrEmpty(this.Info.Hostname) ? this.Target.Host : this.Info.Hostname));
-        this.MapRun = new CarMapRun(this.api, carFolder);
+        this.BeginControls(string.IsNullOrEmpty(this.Info.Hostname) ? this.Target.Host : this.Info.Hostname, this.Info.HasRecordings);
+        if (this.Info.FirmwareMaxSpeed > 0)
+        {
+            this.Tracker.MaxSpeed = this.Info.FirmwareMaxSpeed.Value;
+        }
+        this.OpenLog();
         this.Status = CarLinkStatus.Connected;
+    }
+
+    private void BeginControls(string car, bool hasRecordings)
+    {
+        string carFolder = Path.Combine(SavedDataManager.DataDirectory, CarLinkSession.CarMapsFolder, CarMapRun.CarFolderName(car));
+        this.MapRun = new CarMapRun(this.api, carFolder, hasRecordings);
+        this.Recordings = hasRecordings ? new CarRecordings(this.api, this.MapRun, carFolder) : null;
+    }
+
+    private void OpenLog()
+    {
+        if (!LaunchOptions.Current.LinkLog)
+        {
+            return;
+        }
+        try
+        {
+            string car = CarMapRun.CarFolderName(string.IsNullOrEmpty(this.Info.Hostname) ? this.Target.Host : this.Info.Hostname);
+            this.Log = new LinkLog(Path.Combine(SavedDataManager.DataDirectory, LinkLog.Folder), car, DateTime.Now);
+            this.Tracker.OnRejected = this.Log.Rejected;
+            this.Log.Link(RosBridgeClient.Now, $"Connected to {this.Target.Host} driver {this.Info.DriverVersion} top speed {this.Tracker.MaxSpeed}");
+            Debug.Log($"Car link: logging to {this.Log.Path}");
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+        {
+            Debug.LogWarning($"Car link: no link log: {exception.Message}");
+        }
     }
 
     private void Fail(string message)
@@ -354,12 +500,25 @@ public sealed class CarLinkSession : MonoBehaviour
     private void Shutdown()
     {
         this.Recorder.End();
+        this.Tracker.OnRejected = null;
+        this.Log?.Dispose();
+        this.Log = null;
+        this.Recordings?.Cancel();
+        this.Recordings = null;
         this.MapRun?.Cancel();
         this.MapRun = null;
         this.Bridge?.Disconnect();
         this.Bridge = null;
         this.api?.Dispose();
         this.api = null;
+    }
+
+    /// <summary>
+    /// Shown when the car answers but its Sim Link service, which runs the bridge, is off.
+    /// </summary>
+    public static string SimLinkOffText(CarLinkTarget target)
+    {
+        return $"Sim Link is off on {target.Host}. Open Sim Link under Tools on the car's home page. Turn on Simulator connection.";
     }
 
     /// <summary>
@@ -376,7 +535,7 @@ public sealed class CarLinkSession : MonoBehaviour
             case CarApiFailure.NoRoute:
                 return $"Cannot reach {target.Host}. Join the car's network.";
             case CarApiFailure.Refused:
-                return $"The car link is off on {target.Host}. Turn it on from the car's home page.";
+                return $"The Mapper is not running on {target.Host}. If the car just started, wait a minute. Otherwise, restart the car.";
             case CarApiFailure.Timeout:
                 return $"No answer from {target.Host}.";
             case CarApiFailure.Format:
@@ -386,24 +545,45 @@ public sealed class CarLinkSession : MonoBehaviour
         }
     }
 
+    private void ReadInfo(RacecarInfo info)
+    {
+        if (this.MapRun != null && info.Hostname != null)
+        {
+            if (info.Hostname != this.Target.Name)
+            {
+                this.mustCheckCar = true;
+                return;
+            }
+            this.ConfirmCar();
+        }
+        this.Info = info;
+    }
+
+    private void ConfirmCar()
+    {
+        this.mustCheckCar = false;
+        this.carCheck = null;
+        this.MapRun.ConfirmCar();
+    }
+
     private void ReadTopics()
     {
         if (this.TryRead(CarLinkSession.infoTopic, out CarLinkValue info))
         {
-            this.Parse(CarLinkSession.infoTopic, () => this.Info = RacecarInfo.Parse(CarLinkJson.Parse(info["data"].AsString())));
+            this.Parse(CarLinkSession.infoTopic, () => this.ReadInfo(RacecarInfo.Parse(CarLinkJson.Parse(info["data"].AsString()))));
+        }
+        if (this.mustCheckCar)
+        {
+            // The rest may be another car's; the newest of each topic is read after the check
+            return;
         }
         if (this.TryRead(CarLinkSession.muxTopic, out CarLinkValue mux))
         {
             this.Parse(CarLinkSession.muxTopic, () => this.Mux = MuxState.Parse(CarLinkJson.Parse(mux["data"].AsString())));
         }
-        if (this.TryRead(CarLinkSession.statusTopic, out CarLinkValue status))
+        if (this.TryRead(CarLinkSession.statusTopic, out CarLinkValue status, out double statusTime))
         {
-            this.Parse(CarLinkSession.statusTopic, () =>
-            {
-                this.Autonomy = AutonomyStatus.Parse(status);
-                bool hasMap = this.Autonomy.Mode == "mapping" || this.Autonomy.Mode == "localization";
-                this.Tracker.IsMapAvailable = hasMap && this.Autonomy.Localized != false;
-            });
+            this.Parse(CarLinkSession.statusTopic, () => this.SetAutonomy(AutonomyStatus.Parse(status), statusTime));
         }
         if (this.TryRead(CarLinkSession.batteryTopic, out CarLinkValue battery))
         {
@@ -414,7 +594,9 @@ public sealed class CarLinkSession : MonoBehaviour
             this.Parse(CarLinkSession.poseTopic, () =>
             {
                 PoseStamped2D parsed = PoseStamped2D.Parse(pose);
-                this.Tracker.AddMapPose(CarLinkSession.SampleTime(parsed.Stamp, poseTime, this.Clock), parsed.X, parsed.Y, parsed.Yaw, poseTime);
+                double time = CarLinkSession.SampleTime(parsed.Stamp, poseTime, this.Clock);
+                this.Log?.MapPose(time, poseTime, parsed);
+                this.Tracker.AddMapPose(time, parsed.X, parsed.Y, parsed.Yaw, poseTime);
             });
         }
         if (this.TryRead(CarLinkSession.mapTopic, out CarLinkValue map))
@@ -435,12 +617,19 @@ public sealed class CarLinkSession : MonoBehaviour
             {
                 OdometryMsg parsed = OdometryMsg.Parse(odometry);
                 this.Odometry = parsed;
-                this.Tracker.AddOdometry(CarLinkSession.SampleTime(parsed.Stamp, odometryTime, this.Clock), parsed.X, parsed.Y, parsed.Yaw, odometryTime);
+                double time = CarLinkSession.SampleTime(parsed.Stamp, odometryTime, this.Clock);
+                this.Log?.Odometry(time, odometryTime, parsed);
+                this.Tracker.ReportSpeed(parsed.LinearX);
+                this.Tracker.AddOdometry(time, parsed.X, parsed.Y, parsed.Yaw, odometryTime);
             });
         }
-        if (this.TryRead(CarLinkSession.driveTopic, out CarLinkValue drive))
+        if (this.TryRead(CarLinkSession.driveTopic, out CarLinkValue drive, out double driveTime))
         {
-            this.Parse(CarLinkSession.driveTopic, () => this.AppliedDrive = DriveCmd.Parse(drive));
+            this.Parse(CarLinkSession.driveTopic, () =>
+            {
+                this.AppliedDrive = DriveCmd.Parse(drive);
+                this.Log?.Drive(driveTime, this.AppliedDrive);
+            });
         }
     }
 
@@ -448,8 +637,8 @@ public sealed class CarLinkSession : MonoBehaviour
     /// When a message was taken, in link time: its car stamp through the synchronized clock, else
     /// when it arrived. Arrival times carry the network's jitter, which shows as the followed car
     /// speeding up and slowing down; stamps are as evenly spaced as the car sent them. A stamp
-    /// mapped after its arrival is held at the arrival; one more than a second older than its
-    /// arrival points at a clock problem, and the arrival is used.
+    /// mapped after its arrival is held at the arrival. An old stamp is a late message and keeps its
+    /// time; LinkClock notices when the car's clock changes.
     /// </summary>
     public static double SampleTime(double stamp, double receivedAt, LinkClock clock)
     {
@@ -457,8 +646,7 @@ public sealed class CarLinkSession : MonoBehaviour
         {
             return receivedAt;
         }
-        double time = clock.ToSimTime(stamp);
-        return receivedAt - time > 1 ? receivedAt : Math.Min(time, receivedAt);
+        return Math.Min(clock.ToSimTime(stamp), receivedAt);
     }
 
     private bool TryRead(string topic, out CarLinkValue message)
@@ -512,6 +700,7 @@ public sealed class CarLinkSession : MonoBehaviour
                 try
                 {
                     this.Clock.AddSample(this.clockSentAt, CarLinkFields.Stamp(this.clockRequest.Result, "time"), RosBridgeClient.Now);
+                    this.Log?.Link(RosBridgeClient.Now, FormattableString.Invariant($"clock offset {this.Clock.Offset:0.0000} round trip {this.Clock.RoundTrip:0.0000}"));
                 }
                 catch (CarLinkFormatException exception)
                 {

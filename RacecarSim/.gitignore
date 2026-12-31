@@ -63,3 +63,6 @@ Assets/Imported/
 # Autograder key source, present only during a player build
 /[Aa]ssets/Scripts/Static/AutograderKey.Generated.cs
 /[Aa]ssets/Scripts/Static/AutograderKey.Generated.cs.meta
+
+# Autograder key file, and the key source generated during a player build
+/secrets/

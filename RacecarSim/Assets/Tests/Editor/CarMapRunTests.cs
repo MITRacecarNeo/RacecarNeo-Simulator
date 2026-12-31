@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -29,7 +30,50 @@ public class CarMapRunTests
         public string FailNextResult;
         public bool IsDown;
         public bool IsBusy;
+
+        /// <summary>
+        /// True for a car with job ids, failure messages, and refusal reasons (interface 1.1).
+        /// </summary>
+        public bool HasJobIds;
+        public string FailNextMessage;
+
+        /// <summary>
+        /// The reason of the next refused command (409), or null.
+        /// </summary>
+        public string RefuseNext;
+        public bool IsLinkOff;
+
+        /// <summary>
+        /// False for a car whose software has no map commands yet.
+        /// </summary>
+        public bool HasActions = true;
         public int FailFileRequests;
+
+        /// <summary>
+        /// Requests for the recording's package answered 409 while the car builds it.
+        /// </summary>
+        public int PackageBuildRequests;
+
+        /// <summary>
+        /// Share of the package built, listed with the recordings; null for a car that lists none.
+        /// </summary>
+        public double? BuiltShare;
+
+        /// <summary>
+        /// Commands whose replies stop partway.
+        /// </summary>
+        public int StallActions;
+
+        /// <summary>
+        /// True when a command with a stalled reply runs anyway.
+        /// </summary>
+        public bool RunsStalledActions;
+
+        /// <summary>
+        /// The map entry's recording, served once the run stops; null for a car that made none.
+        /// </summary>
+        public string Recording = "20261209_091027_room";
+        public byte[] Package = CarMapRunTests.Bytes("PK", 150000);
         public readonly List<string> Actions = new List<string>();
         public readonly Dictionary<string, byte[]> Files = new Dictionary<string, byte[]>();
 
@@ -37,6 +81,8 @@ public class CarMapRunTests
         private double jobEndsAt;
         private string pendingAction;
         private string pendingName;
+        private int jobCount;
+        private string jobMessage;
 
         public CarLinkLoopbackServer.Response Handle(CarLinkLoopbackServer.Request request)
         {
@@ -45,6 +91,10 @@ public class CarMapRunTests
                 if (this.IsDown)
                 {
                     return CarLinkLoopbackServer.Response.Json("{\"ok\": false, \"message\": \"down\"}", 503, "Service Unavailable");
+                }
+                if (this.IsLinkOff)
+                {
+                    return CarLinkLoopbackServer.Response.Json("{\"ok\": false, \"reason\": \"link_off\", \"message\": \"Sim Link is off\"}", 503, "Service Unavailable");
                 }
                 this.Finish();
                 if (request.Path == "/api/v1/state")
@@ -56,16 +106,29 @@ public class CarMapRunTests
                     string pose = this.Mode == "off" ? "null" : "[0.0, 0.0, 0.0]";
                     return CarLinkLoopbackServer.Response.Json(
                         $"{{\"mode\": \"{this.Mode}\", \"map\": {map}, \"localized\": true, \"pose\": {pose}, "
-                        + $"\"job\": {{\"running\": {(this.JobRunning ? "true" : "false")}, \"action\": {action}, \"client\": {client}, \"started\": 1.0, \"result\": {result}}}, "
+                        + $"\"job\": {{\"running\": {(this.JobRunning ? "true" : "false")}, \"action\": {action}, \"client\": {client}, \"started\": 1.0, \"result\": {result}{this.JobIdFields()}}}, "
                         + "\"twin\": false, \"link_clients\": 1}");
                 }
-                if (request.Path == "/api/v1/action" && request.Method == "POST")
+                if (this.HasActions && request.Path == "/api/v1/action" && request.Method == "POST")
                 {
                     this.Actions.Add(request.Body);
+                    bool isStalled = this.StallActions-- > 0;
+                    if (isStalled && !this.RunsStalledActions)
+                    {
+                        return CarMapRunTests.Stalled();
+                    }
                     if (this.JobRunning || this.IsBusy)
                     {
                         return CarLinkLoopbackServer.Response.Json("{\"ok\": false, \"message\": \"busy\"}", 409, "Conflict");
                     }
+                    if (this.RefuseNext != null)
+                    {
+                        string reason = this.RefuseNext;
+                        this.RefuseNext = null;
+                        return CarLinkLoopbackServer.Response.Json($"{{\"ok\": false, \"reason\": \"{reason}\", \"message\": \"refused\"}}", 409, "Conflict");
+                    }
+                    this.jobCount++;
+                    this.jobMessage = null;
                     CarLinkValue body = CarLinkJson.Parse(request.Body);
                     this.JobRunning = true;
                     this.JobAction = body["action"].AsString();
@@ -74,11 +137,23 @@ public class CarMapRunTests
                     this.pendingAction = this.JobAction;
                     this.pendingName = body["name"].IsNull ? null : body["name"].AsString();
                     this.jobEndsAt = this.clock.Elapsed.TotalSeconds + 0.3;
-                    return CarLinkLoopbackServer.Response.Json("{\"ok\": true, \"job\": \"job-1\"}");
+                    return isStalled ? CarMapRunTests.Stalled() : CarLinkLoopbackServer.Response.Json($"{{\"ok\": true, \"job\": \"job-{this.jobCount}\"}}");
                 }
                 if (request.Path == "/api/v1/maps/" + this.Map)
                 {
-                    return CarLinkLoopbackServer.Response.Json($"{{\"name\": \"{this.Map}\", \"saved\": true, \"session\": true, \"meta\": {{}}}}");
+                    return CarLinkLoopbackServer.Response.Json($"{{\"name\": \"{this.Map}\", \"saved\": true, \"session\": false, \"recording\": {(this.Recording == null ? "null" : $"\"{this.Recording}\"")}, \"meta\": {{}}}}");
+                }
+                if (this.Recording != null && request.Path == $"/api/v1/recordings/{this.Recording}/package")
+                {
+                    string reason = this.BuiltShare.HasValue ? "\"reason\": \"building\", " : string.Empty;
+                    return this.Mode == "mapping" || this.PackageBuildRequests-- > 0
+                        ? CarLinkLoopbackServer.Response.Json($"{{\"ok\": false, {reason}\"message\": \"still recording\"}}", 409, "Conflict")
+                        : this.Serve(request, this.Package);
+                }
+                if (this.BuiltShare.HasValue && request.Path == "/api/v1/recordings")
+                {
+                    return CarLinkLoopbackServer.Response.Json(
+                        $"{{\"recordings\": [{{\"name\": \"{this.Recording}\", \"package\": {{\"state\": \"building\", \"progress\": {this.BuiltShare.Value.ToString(CultureInfo.InvariantCulture)}}}}}]}}");
                 }
                 string prefix = $"/api/v1/maps/{this.Map}/files/";
                 if (request.Path.StartsWith(prefix) && this.Files.TryGetValue(request.Path.Substring(prefix.Length), out byte[] file))
@@ -102,6 +177,28 @@ public class CarMapRunTests
                 this.JobClient = "mapview";
                 this.JobResult = "ok";
             }
+        }
+
+        /// <summary>
+        /// Finishes the job in progress, then another client's command before the next request.
+        /// </summary>
+        public void RunOtherJob()
+        {
+            lock (this)
+            {
+                this.jobEndsAt = 0;
+                this.Finish();
+                this.jobCount++;
+                this.JobRunning = false;
+                this.JobClient = "other";
+                this.JobResult = "failed";
+                this.jobMessage = "someone else's";
+            }
+        }
+
+        private string JobIdFields()
+        {
+            return this.HasJobIds ? $", \"id\": \"job-{this.jobCount}\", \"message\": {(this.jobMessage == null ? "null" : $"\"{this.jobMessage}\"")}" : string.Empty;
         }
 
         private CarLinkLoopbackServer.Response Serve(CarLinkLoopbackServer.Request request, byte[] file)
@@ -138,6 +235,7 @@ public class CarMapRunTests
             if (this.FailNextResult != null)
             {
                 this.JobResult = this.FailNextResult;
+                this.jobMessage = this.FailNextMessage;
                 this.FailNextResult = null;
                 return;
             }
@@ -153,7 +251,6 @@ public class CarMapRunTests
                     this.Files[this.Map + ".pgm"] = CarMapRunTests.Bytes("P5\n4 4\n255\n", 40000);
                     this.Files[this.Map + ".yaml"] = Encoding.ASCII.GetBytes($"image: {this.Map}.pgm\nresolution: 0.05\n");
                     this.Files["meta.yaml"] = Encoding.ASCII.GetBytes($"name: {this.Map}\n");
-                    this.Files["session.tar"] = CarMapRunTests.Bytes("tar", 150000);
                     break;
                 case "stop":
                     this.Mode = "off";
@@ -214,6 +311,13 @@ public class CarMapRunTests
         }
     }
 
+    private static CarLinkLoopbackServer.Response Stalled()
+    {
+        CarLinkLoopbackServer.Response response = CarLinkLoopbackServer.Response.Json("{\"ok\": true}");
+        response.StallAfter = 4;
+        return response;
+    }
+
     private static byte[] Bytes(string start, int length)
     {
         byte[] data = new byte[length];
@@ -248,7 +352,7 @@ public class CarMapRunTests
         this.run.Save();
         this.TickUntil(() => this.run.DownloadedMap == "room_1" && this.run.Step == CarMapRunStep.Idle, "the download");
         string mapFolder = this.run.MapFolder("room_1");
-        foreach (string file in new[] { "room_1.pgm", "room_1.yaml", "meta.yaml", "session.tar" })
+        foreach (string file in new[] { "room_1.pgm", "room_1.yaml", "meta.yaml" })
         {
             CollectionAssert.AreEqual(this.service.Files[file], File.ReadAllBytes(Path.Combine(mapFolder, file)), file);
         }
@@ -256,10 +360,193 @@ public class CarMapRunTests
         Assert.AreEqual("Mapping room_1, saved", CarWorld.RunText(this.run));
 
         this.run.Stop();
+        Assert.IsNull(this.run.DownloadedRecording, "the recording is not finished before the stop");
         this.TickUntil(() => !this.run.IsMapping && this.run.Step == CarMapRunStep.Idle, "the stop");
         Assert.IsNull(this.run.OwnedMap);
+        Assert.AreEqual(Path.Combine(mapFolder, "20261209_091027_room.zip"), this.run.DownloadedRecording);
+        CollectionAssert.AreEqual(this.service.Package, File.ReadAllBytes(this.run.DownloadedRecording));
         Assert.AreEqual("Saved room_1", CarWorld.RunText(this.run));
         CollectionAssert.AreEqual(new[] { "start", "save", "stop" }, this.service.Actions.Select(a => CarLinkJson.Parse(a)["action"].AsString()));
+    }
+
+    [Test]
+    public void Recording_MissingOrFailing_KeepsTheMap()
+    {
+        this.service.Recording = null;
+        this.TickUntil(() => this.run.CanStart, "the first state");
+        this.run.StartMapping("room_a");
+        this.TickUntil(() => this.run.CanSave, "the run");
+        this.run.Save();
+        this.TickUntil(() => this.run.DownloadedMap == "room_a", "the download");
+        this.run.Stop();
+        this.TickUntil(() => !this.run.IsMapping && this.run.Step == CarMapRunStep.Idle, "the stop");
+        Assert.IsNull(this.run.DownloadedRecording);
+        Assert.IsNull(this.run.Message);
+
+        this.service.Recording = "gone";
+        this.run.StartMapping("room_b");
+        this.TickUntil(() => this.run.CanSave, "the second run");
+        this.run.Save();
+        this.TickUntil(() => this.run.DownloadedMap == "room_b", "the second download");
+        lock (this.service)
+        {
+            this.service.FailFileRequests = CarMapRun.MaxAttempts;
+        }
+        this.run.Stop();
+        this.TickUntil(() =>
+        {
+            if (this.run.IsRetrying)
+            {
+                this.skipped += CarMapRun.RetryInterval;
+            }
+            return this.run.Message != null;
+        }, "giving up");
+        Assert.AreEqual("Map saved. The car could not send its recording.", CarWorld.RunText(this.run));
+        Assert.AreEqual("room_b", this.run.DownloadedMap);
+        Assert.IsNull(this.run.DownloadedRecording);
+        Assert.IsTrue(this.run.CanStart);
+    }
+
+    [Test]
+    public void Recording_WaitsWhileTheCarBuildsIt()
+    {
+        this.StartSaveStop("room_c", CarMapRun.MaxAttempts + 5);
+        this.TickUntil(() => this.run.IsRetrying, "the first refusal");
+        Assert.IsTrue(this.run.IsRecordingPending);
+        Assert.AreEqual("Waiting for the car's recording", CarWorld.RunText(this.run));
+        this.TickSkippingRetries(() => this.run.Step == CarMapRunStep.Idle, "the recording");
+        CollectionAssert.AreEqual(this.service.Package, File.ReadAllBytes(this.run.DownloadedRecording));
+        Assert.IsNull(this.run.Message);
+        Assert.IsFalse(this.run.IsRecordingPending);
+    }
+
+    [Test]
+    public void Recording_NeverBuilt_GivesUp()
+    {
+        this.StartSaveStop("room_d", int.MaxValue);
+        double stopped = this.Now;
+        this.TickSkippingRetries(() => this.run.Message != null, "giving up");
+        Assert.Greater(this.Now - stopped, CarMapRun.RecordingTimeout);
+        Assert.AreEqual("Map saved. The car could not send its recording.", CarWorld.RunText(this.run));
+        Assert.AreEqual("room_d", this.run.DownloadedMap);
+        Assert.IsTrue(this.run.CanStart);
+    }
+
+    [Test]
+    public void Recording_ShowsBuildProgress_AndWaitsWhileItGrows()
+    {
+        this.service.BuiltShare = 0.2;
+        this.StartSaveStop("room_h", int.MaxValue);
+        double stopped = this.Now;
+        this.TickUntil(() => this.run.PackageProgress > 0, "the progress");
+        Assert.AreEqual("Preparing on the car 20%", CarWorld.RunText(this.run));
+        foreach (double share in new[] { 0.5, 0.8 })
+        {
+            this.service.BuiltShare = share;
+            this.skipped += CarMapRun.RecordingTimeout * 0.75;
+            this.TickUntil(() => Math.Abs((this.run.PackageProgress ?? 0) - share) < 0.001, "more progress");
+        }
+        Assert.Greater(this.Now - stopped, CarMapRun.RecordingTimeout);
+        Assert.IsNull(this.run.Message, "still waiting");
+        this.service.PackageBuildRequests = 0;
+        this.TickSkippingRetries(() => this.run.Step == CarMapRunStep.Idle, "the recording");
+        CollectionAssert.AreEqual(this.service.Package, File.ReadAllBytes(this.run.DownloadedRecording));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void UnansweredStop_SaysSoAndRecovers(bool hasReachedTheCar)
+    {
+        this.TickUntil(() => this.run.CanStart, "the first state");
+        this.run.StartMapping("room_i");
+        this.TickUntil(() => this.run.CanSave, "the run");
+        this.run.Save();
+        this.TickUntil(() => this.run.DownloadedMap == "room_i" && this.run.CanStop, "the download");
+        this.service.RunsStalledActions = hasReachedTheCar;
+        this.service.StallActions = 1;
+        this.run.Stop();
+        if (!hasReachedTheCar)
+        {
+            this.TickUntil(() => this.run.Message != null, "the missing answer", CarApiClient.RequestTimeout + 3);
+            Assert.AreEqual(CarMapRun.StopUnanswered, CarWorld.RunText(this.run));
+            this.TickUntil(() => this.run.CanStop, "the button");
+            Assert.AreEqual(CarMapRun.StopUnanswered, CarWorld.RunText(this.run), "shown until the next command");
+            this.run.Stop();
+        }
+        this.TickUntil(() => this.run.DownloadedRecording != null && this.run.Step == CarMapRunStep.Idle, "the recording", CarApiClient.RequestTimeout + 5);
+        Assert.IsNull(this.run.Message);
+        Assert.IsNull(this.run.OwnedMap);
+        Assert.AreEqual("Saved room_i", CarWorld.RunText(this.run));
+    }
+
+    [Test]
+    public void LostContact_HoldsUntilTheCarIsConfirmed()
+    {
+        this.TickUntil(() => this.run.CanStart, "the first state");
+        this.server.Dispose();
+        this.TickUntil(() => this.run.HasLostContact, "the lost contact", CarApiClient.RequestTimeout + 3);
+
+        this.run.Cancel();
+        this.server = new CarLinkLoopbackServer { Http = this.service.Handle };
+        this.api.Dispose();
+        this.api = new CarApiClient("127.0.0.1", this.server.Port);
+        this.run = new CarMapRun(this.api, this.folder);
+        this.TickUntil(() => this.run.CanStart, "a free car");
+        this.run.IsHeld = true;
+        Assert.IsFalse(this.run.CanStart);
+        this.run.ConfirmCar();
+        Assert.IsTrue(this.run.CanStart);
+        Assert.IsFalse(this.run.HasLostContact);
+    }
+
+    [Test]
+    public void DownloadedMap_ForgottenOnTheNextMap()
+    {
+        this.StartSaveStop("room_e", 0);
+        this.TickUntil(() => this.run.DownloadedRecording != null, "the recording");
+        this.run.StartMapping("room_f");
+        this.TickUntil(() => this.run.CanSave, "the second run");
+        Assert.IsNull(this.run.DownloadedMap, "a run started here");
+        Assert.IsNull(this.run.DownloadedRecording);
+        this.run.Stop();
+        this.TickUntil(() => !this.run.IsMapping && this.run.Step == CarMapRunStep.Idle, "the stop");
+        Assert.IsNull(this.run.DownloadedMap, "the unsaved run is the newest");
+        Assert.AreEqual("Not mapping", CarWorld.RunText(this.run));
+
+        this.StartSaveStop("room_g", 0);
+        this.TickUntil(() => this.run.DownloadedRecording != null, "the next recording");
+        this.service.StartFromPage("lab");
+        this.TickUntil(() => this.run.IsMapping, "the run on the car");
+        Assert.IsNull(this.run.DownloadedMap, "a run started on the car");
+    }
+
+    /// <summary>
+    /// Maps, saves, and stops one run; its recording is refused as unfinished a number of times.
+    /// </summary>
+    private void StartSaveStop(string map, int buildRequests)
+    {
+        this.TickUntil(() => this.run.CanStart, "a free car");
+        this.run.StartMapping(map);
+        this.TickUntil(() => this.run.CanSave, "the run");
+        this.run.Save();
+        this.TickUntil(() => this.run.DownloadedMap == map, "the download");
+        lock (this.service)
+        {
+            this.service.PackageBuildRequests = buildRequests;
+        }
+        this.run.Stop();
+    }
+
+    private void TickSkippingRetries(Func<bool> condition, string what)
+    {
+        this.TickUntil(() =>
+        {
+            if (this.run.IsRetrying)
+            {
+                this.skipped += CarMapRun.RetryInterval;
+            }
+            return condition();
+        }, what, 15);
     }
 
     [Test]
@@ -282,6 +569,92 @@ public class CarMapRunTests
     }
 
     [Test]
+    public void RunStartedOnTheCar_SavedThenStopped()
+    {
+        this.UseRunControl();
+        this.service.StartFromPage("lab");
+        this.TickUntil(() => this.run.CanSave, "the run on the car");
+        Assert.IsFalse(this.run.IsOwnRun);
+        Assert.IsFalse(this.run.CanStop, "a stop would discard the map");
+        this.run.Stop();
+        Assert.AreEqual(CarMapRunStep.Idle, this.run.Step);
+
+        this.run.Save();
+        this.TickUntil(() => this.run.DownloadedMap == "lab" && this.run.Step == CarMapRunStep.Idle, "the download");
+        Assert.AreEqual("Mapping lab, started on the car, saved", CarWorld.RunText(this.run));
+        Assert.IsTrue(this.run.CanStop);
+        this.run.Stop();
+        this.TickUntil(() => this.run.DownloadedRecording != null, "the recording");
+        Assert.AreEqual("Saved lab", CarWorld.RunText(this.run));
+        CollectionAssert.AreEqual(new[] { "save", "stop" }, this.service.Actions.Select(a => CarLinkJson.Parse(a)["action"].AsString()));
+    }
+
+    [Test]
+    public void FailedStart_SaysWhyInTheCarsWords()
+    {
+        this.UseRunControl();
+        this.TickUntil(() => this.run.CanStart, "the first state");
+        this.service.FailNextMessage = "The lidar sends no data";
+        this.service.FailNextResult = "failed";
+        this.run.StartMapping("room_1");
+        this.TickUntil(() => this.run.Step == CarMapRunStep.Idle, "the failure");
+        Assert.AreEqual("The car could not start mapping. The lidar sends no data", CarWorld.RunText(this.run));
+        Assert.IsNull(this.run.OwnedMap);
+    }
+
+    [Test]
+    public void AnotherClientsJob_DoesNotFailOurs()
+    {
+        this.UseRunControl();
+        this.TickUntil(() => this.run.CanStart, "the first state");
+        this.run.StartMapping("room_1");
+        this.TickUntil(() => this.run.CanSave, "the run");
+        this.run.Save();
+        this.TickUntil(() => this.service.JobRunning, "the save on the car");
+        this.service.RunOtherJob();
+        this.TickUntil(() => this.run.DownloadedMap == "room_1", "the download");
+        Assert.IsNull(this.run.Message);
+    }
+
+    [TestCase("exists", "Map name already used on the car")]
+    [TestCase("driving", "The car is driving. Stop it to start mapping.")]
+    [TestCase("in_use", "The car is already mapping or localizing")]
+    [TestCase("busy", "The car is running another map command")]
+    [TestCase("new_reason", "The car is running another map command")]
+    public void RefusedStart_NamesTheReason(string reason, string expected)
+    {
+        this.UseRunControl();
+        this.TickUntil(() => this.run.CanStart, "the first state");
+        this.service.RefuseNext = reason;
+        this.run.StartMapping("room_1");
+        this.TickUntil(() => this.run.Step == CarMapRunStep.Idle, "the refusal");
+        Assert.AreEqual(expected, CarWorld.RunText(this.run));
+        Assert.IsNull(this.run.OwnedMap);
+    }
+
+    [Test]
+    public void SimLinkOff_IsNamedUntilItIsOn()
+    {
+        this.service.IsLinkOff = true;
+        this.TickUntil(() => this.run.IsLinkOff, "the refusal");
+        Assert.AreEqual("Sim Link is off on the car", CarWorld.RunText(this.run));
+        Assert.IsFalse(this.run.CanStart);
+        this.service.IsLinkOff = false;
+        this.TickUntil(() => this.run.CanStart, "the return");
+        Assert.AreEqual("Not mapping", CarWorld.RunText(this.run));
+    }
+
+    /// <summary>
+    /// A car with link interface 1.1, where the sim may save and stop a run started on the car.
+    /// </summary>
+    private void UseRunControl()
+    {
+        this.service.HasJobIds = true;
+        this.run.Cancel();
+        this.run = new CarMapRun(this.api, this.folder, true);
+    }
+
+    [Test]
     public void BusyAndBadName_ReportedWithoutARun()
     {
         this.TickUntil(() => this.run.CanStart, "the first state");
@@ -296,8 +669,20 @@ public class CarMapRunTests
         // The panel last saw an idle service; the car answers 409
         this.run.StartMapping("room_2");
         this.TickUntil(() => this.run.Step == CarMapRunStep.Idle, "the refusal");
-        Assert.AreEqual("The car is running another map command.", this.run.Message);
+        Assert.AreEqual("The car is running another map command", this.run.Message);
         Assert.IsNull(this.run.OwnedMap);
+    }
+
+    [Test]
+    public void StartWithoutMapCommands_SaysTheCarCannot()
+    {
+        this.service.HasActions = false;
+        this.TickUntil(() => this.run.CanStart, "the first state");
+        this.run.StartMapping("room_4");
+        this.TickUntil(() => this.run.Step == CarMapRunStep.Idle, "the refusal");
+        Assert.AreEqual("This car cannot start mapping from the simulator yet", CarWorld.RunText(this.run));
+        Assert.IsNull(this.run.OwnedMap);
+        Assert.IsTrue(this.run.CanStart);
     }
 
     [Test]
@@ -381,6 +766,12 @@ public class CarMapRunTests
     {
         Assert.AreEqual("map_20261023_1430", CarMapRun.DefaultName(new DateTime(2026, 10, 23, 14, 30, 59)));
         Assert.IsTrue(CarApiClient.IsValidName(CarMapRun.DefaultName(DateTime.Now)));
+        Assert.IsFalse(CarApiClient.IsValidName("-room"));
+        Assert.IsFalse(CarApiClient.IsValidName("room\n"));
+        Assert.IsTrue(CarApiClient.IsValidRecordingName("20261209_091027_run.v2"));
+        Assert.IsFalse(CarApiClient.IsValidRecordingName(".."));
+        Assert.IsFalse(CarApiClient.IsValidRecordingName("a/b"));
+        Assert.IsFalse(CarApiClient.IsValidRecordingName("run\n"));
         Assert.AreEqual("racecar-neo.local", CarMapRun.CarFolderName("racecar-neo.local"));
         Assert.AreEqual("10.42.0.1", CarMapRun.CarFolderName("10.42.0.1"));
         Assert.AreEqual("a_b_c", CarMapRun.CarFolderName("a/b\\c"));

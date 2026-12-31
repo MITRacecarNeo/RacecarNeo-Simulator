@@ -65,6 +65,24 @@ public class LinkClockTests
     }
 
     [Test]
+    public void StartsOverWhenTheCarsClockChanges()
+    {
+        LinkClock clock = new LinkClock();
+        for (int i = 0; i < 10; i++)
+        {
+            clock.AddSample(i, i + 500.005, i + 0.01);
+        }
+        clock.AddSample(10, 511.9, 12);
+        Assert.AreEqual(11, clock.SampleCount, "a slow reply agrees within its round trip");
+        clock.AddSample(13, 543.005, 13.01);
+        Assert.IsFalse(clock.IsSynchronized);
+        clock.AddSample(14, 544.005, 14.01);
+        clock.AddSample(15, 545.005, 15.01);
+        Assert.IsTrue(clock.IsSynchronized);
+        Assert.AreEqual(530, clock.Offset, 1e-6);
+    }
+
+    [Test]
     public void IgnoresNegativeRoundTrips()
     {
         LinkClock clock = new LinkClock();

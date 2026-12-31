@@ -2,6 +2,7 @@
 using System.Threading;
 using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 /// <summary>
 /// Simulates the color and depth channels of the RealSense camera.
@@ -68,6 +69,12 @@ public class CameraModule : RacecarModule
     /// Seconds between refreshes of the HUD depth view.
     /// </summary>
     private const float depthVisualizationInterval = 0.1f;
+
+    /// <summary>
+    /// Logged once when a program asks for a color image and the player has no graphics device.
+    /// </summary>
+    public const string NoGraphicsDeviceWarning =
+        "Color images are black because RacecarSim was started with -nographics. Start it without -nographics.";
     #endregion
 
     #region Public Interface
@@ -192,6 +199,29 @@ public class CameraModule : RacecarModule
     {
         return this.depthRequest.Wait(CameraModule.asyncWaitTime);
     }
+
+    /// <summary>
+    /// True if the color camera must be rendered explicitly before its image is read: when it is
+    /// disabled, before its first automatic render, or in a batch-mode player (-batchmode), which
+    /// does not render cameras on its own.
+    /// </summary>
+    /// <param name="cameraEnabled">True if the color camera component is enabled.</param>
+    /// <param name="frameCount">Time.frameCount.</param>
+    /// <param name="isBatchMode">Application.isBatchMode.</param>
+    public static bool NeedsExplicitRender(bool cameraEnabled, int frameCount, bool isBatchMode)
+    {
+        return !cameraEnabled || frameCount <= 1 || isBatchMode;
+    }
+
+    /// <summary>
+    /// True if color images can be rendered with this graphics device; false for the null device
+    /// that -nographics selects.
+    /// </summary>
+    /// <param name="deviceType">SystemInfo.graphicsDeviceType.</param>
+    public static bool CanRenderColorImages(GraphicsDeviceType deviceType)
+    {
+        return deviceType != GraphicsDeviceType.Null;
+    }
     #endregion
 
     /// <summary>
@@ -290,6 +320,12 @@ public class CameraModule : RacecarModule
     private float nextDepthVisualizationTime;
 
     /// <summary>
+    /// This car's color render target, made from the prefab's shared texture asset so that each car
+    /// in a race renders its own image.
+    /// </summary>
+    private RenderTexture colorTexture;
+
+    /// <summary>
     /// Pending async color image request.
     /// </summary>
     private AsyncCaptureRequest colorRequest;
@@ -299,11 +335,28 @@ public class CameraModule : RacecarModule
     /// </summary>
     private AsyncCaptureRequest depthRequest;
 
+    /// <summary>
+    /// True once NoGraphicsDeviceWarning was logged in this process.
+    /// </summary>
+    private static bool wasNoGraphicsDeviceWarned = false;
+
     protected override void Awake()
     {
         Camera[] cameras = this.GetComponentsInChildren<Camera>();
         this.colorCamera = cameras[0];
         this.depthCamera = cameras[1];
+
+        // The prefab's target is one asset shared by every car; render into a copy per car. The depth
+        // camera keeps the asset: it never renders and needs only its size for the ray directions.
+        RenderTexture template = this.colorCamera.targetTexture;
+        this.colorTexture = new RenderTexture(template.descriptor)
+        {
+            name = $"{template.name} ({this.transform.root.name})",
+            filterMode = template.filterMode,
+            wrapMode = template.wrapMode,
+        };
+        this.colorTexture.Create();
+        this.colorCamera.targetTexture = this.colorTexture;
 
         this.depthImage = new float[CameraModule.DepthHeight][];
         for (int r = 0; r < CameraModule.DepthHeight; r++)
@@ -362,6 +415,13 @@ public class CameraModule : RacecarModule
     private void OnDestroy()
     {
         Destroy(this.captureTexture);
+
+        // On scene unload the camera object may already be destroyed
+        if (this.colorCamera != null)
+        {
+            this.colorCamera.targetTexture = null;
+        }
+        Destroy(this.colorTexture);
     }
 
     private void LateUpdate()
@@ -407,13 +467,28 @@ public class CameraModule : RacecarModule
     private void UpdateColorImageRaw()
     {
         using SimProfiler.Scope profile = SimProfiler.Measure(SimProfiler.Section.ColorReadback);
+
+        // Without a graphics device (-nographics) nothing can be rendered or read back: the
+        // image stays black, and the log says why once
+        if (!CameraModule.CanRenderColorImages(SystemInfo.graphicsDeviceType))
+        {
+            if (!CameraModule.wasNoGraphicsDeviceWarned)
+            {
+                CameraModule.wasNoGraphicsDeviceWarned = true;
+                Debug.LogWarning(CameraModule.NoGraphicsDeviceWarning);
+            }
+            this.isColorImageRawValid = true;
+            return;
+        }
+
         RenderTexture activeRenderTexture = RenderTexture.active;
         RenderTexture.active = this.ColorImage;
 
         // An enabled color camera already renders to ColorImage every frame; reading that image
-        // costs one frame of latency instead of a second render. Render explicitly only when the
-        // camera is disabled or has not rendered yet.
-        if (!this.colorCamera.enabled || Time.frameCount <= 1)
+        // costs one frame of latency instead of a second render. Render explicitly when the
+        // camera is disabled, has not rendered yet, or runs in a batch-mode player, which never
+        // renders cameras by itself (the image would stay black).
+        if (CameraModule.NeedsExplicitRender(this.colorCamera.enabled, Time.frameCount, Application.isBatchMode))
         {
             this.colorCamera.Render();
         }

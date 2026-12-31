@@ -1,0 +1,49 @@
+{
+ "schema": "racecar-data-package",
+ "schema_version": 1,
+ "created": "2026-12-28T01:18:43.260Z",
+ "recording": {
+  "name": "drive",
+  "start": "2026-12-09T13:38:32.000Z",
+  "duration_s": 0.98
+ },
+ "car": {
+  "hostname": "racecar-neo-0",
+  "id": 0
+ },
+ "driver_version": "0.9.3",
+ "firmware_version": "0.9.2",
+ "time_base": "ros_epoch",
+ "frames": [
+  "base_link",
+  "laser",
+  "map",
+  "odom"
+ ],
+ "bag": {
+  "path": "drive",
+  "storage": "mcap",
+  "chunk_compression": "lz4"
+ },
+ "map": null,
+ "topics": [
+  {
+   "name": "/autonomy/pose",
+   "type": "geometry_msgs/msg/PoseWithCovarianceStamped",
+   "count": 25,
+   "mean_rate_hz": 25.0
+  }
+ ],
+ "calibration": {
+  "frames": {
+   "laser_x_mm": 238.3,
+   "laser_z_mm": 195.0
+  },
+  "steering_trim": 0.0225,
+  "wheel_radius_m": null,
+  "encoder_scale": null,
+  "odometry_speed_scale": 0.92873,
+  "odometry_yaw_rate_scale": 1.00212
+ },
+ "surface": "wood floor"
+}

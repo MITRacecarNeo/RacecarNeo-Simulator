@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 
 /// <summary>
@@ -177,6 +178,16 @@ public class RacecarInfo
     public bool TwinAvailable;
 
     /// <summary>
+    /// Whether the car's Sim Link service is on; null when the car does not say.
+    /// </summary>
+    public bool? SimLinkOn;
+
+    /// <summary>
+    /// True for a car with recordings, job ids, and refusal reasons (link interface 1.1 or later).
+    /// </summary>
+    public bool HasRecordings { get { return this.Major == RacecarInfo.SupportedMajor && this.Minor >= 1; } }
+
+    /// <summary>
     /// True when this sim can read the car's link interface (same major version).
     /// </summary>
     public bool IsCompatible { get { return this.Major == RacecarInfo.SupportedMajor; } }
@@ -223,6 +234,7 @@ public class RacecarInfo
         info.SimSpeedCap = CarLinkFields.OptionalDouble(value, "caps.sim_speed_cap");
         info.SpeedCap = CarLinkFields.OptionalDouble(value, "caps.speed_cap");
         info.TwinAvailable = CarLinkFields.OptionalBool(value, "twin.available") ?? false;
+        info.SimLinkOn = CarLinkFields.OptionalBool(value, "services.simlink");
         return info;
     }
 
@@ -366,6 +378,17 @@ public class AutonomyStatus
     public string Map;
     public bool? Localized;
 
+    /// <summary>
+    /// Share of the car's lidar that fits its map (0 to 1), or null.
+    /// </summary>
+    public double? ScanFit;
+
+    /// <summary>
+    /// Spread of the car's position (in meters) and heading (in degrees), or null.
+    /// </summary>
+    public double? SpreadMeters;
+    public double? SpreadDegrees;
+
     public static AutonomyStatus Parse(CarLinkValue value)
     {
         AutonomyStatus status = new AutonomyStatus();
@@ -376,13 +399,31 @@ public class AutonomyStatus
             string key = CarLinkFields.String(pair, "key");
             status.Values[key] = CarLinkFields.OptionalString(pair, "value") ?? string.Empty;
         }
-        status.Mode = status.Values.TryGetValue("mode", out string mode) ? mode : null;
-        status.Map = status.Values.TryGetValue("map", out string map) ? map : null;
-        if (status.Values.TryGetValue("localized", out string localized))
-        {
-            status.Localized = localized.Equals("true", StringComparison.OrdinalIgnoreCase);
-        }
+        status.ReadValues();
         return status;
+    }
+
+    /// <summary>
+    /// Sets Mode, Map, Localized, and the localization measures from Values.
+    /// </summary>
+    public void ReadValues()
+    {
+        this.Mode = this.Values.TryGetValue("mode", out string mode) ? mode : null;
+        this.Map = this.Values.TryGetValue("map", out string map) ? map : null;
+        if (this.Values.TryGetValue("localized", out string localized))
+        {
+            this.Localized = localized.Equals("true", StringComparison.OrdinalIgnoreCase);
+        }
+        this.ScanFit = this.Number("scan_fit");
+        this.SpreadMeters = this.Number("pose_sd_m");
+        this.SpreadDegrees = this.Number("pose_sd_deg");
+    }
+
+    private double? Number(string key)
+    {
+        return this.Values.TryGetValue(key, out string text)
+            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number)
+            && !double.IsNaN(number) && !double.IsInfinity(number) ? number : (double?)null;
     }
 }
 
@@ -583,6 +624,13 @@ public class ImuMsg
     public Vector3 AngularVelocity;
     public Vector3 LinearAcceleration;
 
+    /// <summary>
+    /// Lean from the sensor's orientation (in radians; roll about forward, pitch about left); null
+    /// when it has none.
+    /// </summary>
+    public double? Roll;
+    public double? Pitch;
+
     public static ImuMsg Parse(CarLinkValue value)
     {
         ImuMsg imu = new ImuMsg();
@@ -691,10 +739,25 @@ public class ApiState
     public double PoseX;
     public double PoseY;
     public double PoseYaw;
+
+    /// <summary>
+    /// The newest job's id, or null when the car sends none.
+    /// </summary>
+    public string JobId;
     public bool JobRunning;
     public string JobAction;
     public string JobClient;
     public string JobResult;
+
+    /// <summary>
+    /// Why the job failed, in the car's words, or null.
+    /// </summary>
+    public string JobMessage;
+
+    /// <summary>
+    /// The recording being made on the car, or null.
+    /// </summary>
+    public CarRecordingStatus Recording;
     public bool Twin;
     public int LinkClients;
 
@@ -726,9 +789,104 @@ public class ApiState
         state.JobAction = CarLinkFields.OptionalString(value, "job.action");
         state.JobClient = CarLinkFields.OptionalString(value, "job.client");
         state.JobResult = CarLinkFields.OptionalString(value, "job.result");
+        state.JobMessage = CarLinkFields.OptionalString(value, "job.message");
+        state.JobId = ApiState.Id(value.At("job.id"));
+        CarLinkValue recording = value["recording"];
+        state.Recording = recording.IsNull ? null : CarRecordingStatus.Parse(recording);
         state.Twin = CarLinkFields.OptionalBool(value, "twin") ?? false;
         state.LinkClients = CarLinkFields.OptionalInt(value, "link_clients") ?? 0;
         return state;
+    }
+
+    /// <summary>
+    /// A job id as text, whether the car sends text or a number.
+    /// </summary>
+    public static string Id(CarLinkValue value)
+    {
+        return value.IsNull ? null : (value.Kind == CarLinkValueKind.String ? value.AsString() : CarLinkJson.Write(value));
+    }
+}
+
+/// <summary>
+/// The recording being made on the car (GET /api/v1/state, recording).
+/// </summary>
+public class CarRecordingStatus
+{
+    public string Name;
+
+    /// <summary>
+    /// Who records, as the car names it.
+    /// </summary>
+    public string By;
+
+    /// <summary>
+    /// Seconds recorded and bytes written; null while a calibration records.
+    /// </summary>
+    public double? Elapsed;
+    public double? SizeBytes;
+
+    public static CarRecordingStatus Parse(CarLinkValue value)
+    {
+        return new CarRecordingStatus
+        {
+            Name = CarLinkFields.OptionalString(value, "name"),
+            By = CarLinkFields.OptionalString(value, "by"),
+            Elapsed = CarLinkFields.OptionalDouble(value, "elapsed_s"),
+            SizeBytes = CarLinkFields.OptionalDouble(value, "size_bytes"),
+        };
+    }
+}
+
+/// <summary>
+/// One finished recording on the car (GET /api/v1/recordings entries).
+/// </summary>
+public class RecordingEntry
+{
+    public string Name;
+
+    /// <summary>
+    /// "recording", "mission", or "calibration".
+    /// </summary>
+    public string Kind;
+
+    /// <summary>
+    /// Start time as the car sends it (ISO 8601 with zone).
+    /// </summary>
+    public string Start;
+    public double? Duration;
+    public double? SizeBytes;
+    public string Map;
+    public string Notes;
+    public string Surface;
+
+    /// <summary>
+    /// "none", "building", or "ready"; the car builds the package on the first request for it.
+    /// </summary>
+    public string PackageState;
+    public double? PackageProgress;
+    public double? PackageSizeBytes;
+
+    public static List<RecordingEntry> ParseList(CarLinkValue value)
+    {
+        List<RecordingEntry> entries = new List<RecordingEntry>();
+        foreach (CarLinkValue item in value["recordings"].Items)
+        {
+            entries.Add(new RecordingEntry
+            {
+                Name = CarLinkFields.String(item, "name"),
+                Kind = CarLinkFields.OptionalString(item, "kind"),
+                Start = CarLinkFields.OptionalString(item, "start"),
+                Duration = CarLinkFields.OptionalDouble(item, "duration_s"),
+                SizeBytes = CarLinkFields.OptionalDouble(item, "size_bytes"),
+                Map = CarLinkFields.OptionalString(item, "map"),
+                Notes = CarLinkFields.OptionalString(item, "notes"),
+                Surface = CarLinkFields.OptionalString(item, "surface"),
+                PackageState = CarLinkFields.OptionalString(item, "package.state"),
+                PackageProgress = CarLinkFields.OptionalDouble(item, "package.progress"),
+                PackageSizeBytes = CarLinkFields.OptionalDouble(item, "package.size_bytes"),
+            });
+        }
+        return entries;
     }
 }
 
@@ -745,8 +903,12 @@ public class MapEntry
     public double? Height;
     public double? Resolution;
     public string DriverVersion;
-    public bool HasSession;
     public bool HasRgbd;
+
+    /// <summary>
+    /// The recording made during the map's run, or null when there is none.
+    /// </summary>
+    public string Recording;
 
     /// <summary>
     /// The map's meta.yaml as sent by GET /api/v1/maps/name; Null in list entries.
@@ -772,8 +934,8 @@ public class MapEntry
         }
         entry.Resolution = CarLinkFields.OptionalDouble(value, "resolution");
         entry.DriverVersion = CarLinkFields.OptionalString(value, "driver_version");
-        entry.HasSession = CarLinkFields.OptionalBool(value, "session") ?? false;
         entry.HasRgbd = CarLinkFields.OptionalBool(value, "rgbd") ?? false;
+        entry.Recording = CarLinkFields.OptionalString(value, "recording");
         entry.Meta = value["meta"];
         return entry;
     }
